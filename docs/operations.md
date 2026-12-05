@@ -55,4 +55,4 @@ in `services/events-pipeline/README.md` and `docs/household-email.md`.
 
 ## Release
 
-Releasing to GitHub `main` is the `builder` agent's job; see `.claude/agents/builder.md`.
+Releasing to GitHub `main` (`npm run release`): see [releasing.md](releasing.md).

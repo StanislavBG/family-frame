@@ -44,20 +44,21 @@ Local services (Events pipeline, mail intake) live in `services/`.
 | Running the mail intake | [services/mail-intake/README.md](services/mail-intake/README.md) |
 | Household email | [docs/household-email.md](docs/household-email.md), [.claude/rules/household-email.md](.claude/rules/household-email.md) |
 | Env vars, local dev, deploy | [docs/operations.md](docs/operations.md) |
-| Release procedure | [.claude/agents/builder.md](.claude/agents/builder.md) |
+| Release procedure | [docs/releasing.md](docs/releasing.md) |
 | Replit Agent entry (a pointer) | [replit.md](replit.md) |
 | bilko.run card | [docs/bilko-run.md](docs/bilko-run.md), `bilko.listing.json` |
 | Validation records (machine-written, read by `script/release.ts`) | `session-manager-operations/reviews/validation/` |
 
 ## Release
 
-Release means GitHub `main` holds all good-to-go work. Run `npm run release` from the
+Release means GitHub `main` holds all good-to-go work; there is no package registry,
+no npm publish and no version tag. Run `npm run release` from the
 main checkout (`--dry-run` first; `--include <branch>` for a non-Epic branch the human
 named) when a plan's validator has VERIFIED every PRD, or when the human asks.
 The "Publish to GitHub" HOT KEYS macro runs it through the `builder` agent.
 Held branches (uncommitted changes, open PRDs, REFUTED validation, merge conflict)
 are reported, never forced. Deploy happens when a human pulls `main` in Replit's
-Git pane and clicks Publish.
+Git pane and clicks Publish. Full procedure: [docs/releasing.md](docs/releasing.md).
 
 ## Design
 
