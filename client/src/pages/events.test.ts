@@ -16,7 +16,7 @@ vi.mock("@/hooks/use-session-state", () => ({
 // Vitest's esbuild transform uses the classic JSX runtime, which needs a global React.
 (globalThis as { React?: typeof React }).React = React;
 vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
-const { default: EventsPage, AgendaCard, splitClasses, applyFilterPatch } = await import("./events");
+const { default: EventsPage, splitClasses, applyFilterPatch } = await import("./events");
 
 // A withdrawn item keeps the page on the Overview without needing a full event fixture.
 const withdrawn = { eventId: "e1", withdrawn: true, response: "going", rec: {}, event: { category: "parks-outdoors" } };
@@ -102,24 +102,6 @@ describe("Events page filters", () => {
 describe("Events page days", () => {
   beforeEach(() => {
     stored.value = null;
-  });
-
-  it("AgendaCard badge shows the group day, not the start", () => {
-    const item = {
-      eventId: "e2",
-      response: "none",
-      rec: {},
-      event: {
-        ...SAMPLE_EVENT,
-        schedule: { ...SAMPLE_EVENT.schedule, timezone: "UTC", start: "2026-10-12T10:00:00Z", occurrences: [] },
-      },
-    } as never;
-    const html = renderToStaticMarkup(
-      React.createElement(Router, { ssrPath: "/" }, React.createElement(AgendaCard, { item, date: "2026-11-21" })),
-    );
-    expect(html).toContain('uppercase">Nov</span>');
-    expect(html).toContain(">21</span>");
-    expect(html).not.toContain('uppercase">Oct</span>');
   });
 
   it("renders Month view with a disallowed selected day", () => {
@@ -239,8 +221,8 @@ describe("Events page ongoing classes", () => {
     const html = render(two, { items: all });
     expect(has(html, "events-classes")).toBe(true);
     expect(has(html, "events-class-c1")).toBe(true);
-    expect(has(html, "events-card-c1")).toBe(false);
-    expect(has(html, "events-card-c2")).toBe(true);
+    expect(has(html, "events-agenda-row-c1")).toBe(false);
+    expect(has(html, "events-agenda-row-c2")).toBe(true);
     expect(html).not.toContain("events-classes-all");
   });
 

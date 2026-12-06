@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_EVENT } from "@shared/events";
-import { eventDayEntries, monthCellItems, formatClock, formatClockRange, formatCost, formatWhen, agendaColumns, groupForAgenda, statusBadge, CATEGORY_META, isTripIdea, matchesTripFilter, isPaidOrTicketed, tripBadge, addAvoidPlace } from "./events";
+import { eventDayEntries, monthCellItems, formatClock, formatClockRange, formatCost, formatWhen, agendaGroups, groupForAgenda, statusBadge, CATEGORY_META, isTripIdea, matchesTripFilter, isPaidOrTicketed, tripBadge, addAvoidPlace } from "./events";
 import { EVENT_CATEGORIES } from "@shared/events";
 
 type Sched = typeof SAMPLE_EVENT.schedule;
@@ -152,32 +152,27 @@ describe("CATEGORY_META", () => {
   });
 });
 
-describe("agendaColumns", () => {
-  const g = (date: string, n: number) => ({ date, items: Array.from({ length: n }, (_, i) => `${date}-${i}`) });
-  const size = (col: { items: unknown[] }[]) => col.reduce((n, x) => n + x.items.length, 0);
-
-  it("returns N empty columns for empty input", () => {
-    expect(agendaColumns([], 3)).toEqual([[], [], []]);
+describe("agendaGroups", () => {
+  const today = "2026-10-10";
+  it("orders days ascending from today, one day per item", () => {
+    const g = agendaGroups(
+      [
+        item("b", "2026-10-12T10:00:00Z"),
+        item("a", "2026-10-10T10:00:00Z"),
+        item("multi", "2026-10-11T10:00:00Z", { occurrences: [{ start: "2026-10-11T10:00:00Z" }, { start: "2026-10-12T10:00:00Z" }] as never }),
+      ],
+      today,
+    );
+    expect(g.map((x) => x.date)).toEqual(["2026-10-10", "2026-10-11", "2026-10-12"]);
+    expect(g.flatMap((x) => x.items.map((i) => i.id)).sort()).toEqual(["a", "b", "multi"]);
   });
-
-  it("keeps date order reading column by column", () => {
-    const groups = ["01", "02", "03", "04", "05", "06", "07"].map((d, i) => g(`2026-10-${d}`, (i % 3) + 1));
-    const flat = agendaColumns(groups, 3).flat().map((x) => x.date);
-    expect(flat).toEqual(groups.map((x) => x.date));
+  it("includes items beyond 14 days and drops the past", () => {
+    const g = agendaGroups([item("far", "2026-11-30T10:00:00Z"), item("past", "2026-10-01T10:00:00Z")], today);
+    expect(g).toEqual([{ date: "2026-11-30", items: [expect.objectContaining({ id: "far" })] }]);
   });
-
-  it("balances within one day group of the smallest column", () => {
-    const groups = [3, 1, 2, 2, 1, 3, 2, 1, 2].map((n, i) => g(`2026-10-${String(i + 1).padStart(2, "0")}`, n));
-    const sizes = agendaColumns(groups, 3).map(size);
-    const maxGroup = Math.max(...groups.map((x) => x.items.length));
-    expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(maxGroup);
-    expect(sizes.reduce((a, b) => a + b, 0)).toBe(17);
-  });
-
-  it("puts everything in one column when columns=1 (or < 1)", () => {
-    const groups = [g("2026-10-01", 2), g("2026-10-02", 1)];
-    expect(agendaColumns(groups, 1)).toEqual([groups]);
-    expect(agendaColumns(groups, 0)).toEqual([groups]);
+  it("puts an ongoing window under today", () => {
+    const g = agendaGroups([item("run", "2026-10-01T10:00:00Z", { end: "2026-10-20T10:00:00Z" })], today);
+    expect(g.map((x) => x.date)).toEqual([today]);
   });
 });
 

@@ -12,6 +12,7 @@ import { EventHero } from "@/components/events/event-hero";
 import { EventsDayPanel } from "@/components/events/events-day-panel";
 import { EventsClassesShelf } from "@/components/events/events-classes-shelf";
 import { EventsDayView } from "@/components/events/events-day-view";
+import { EventsAgenda } from "@/components/events/events-agenda";
 import { parseDayParam } from "@/lib/events-day";
 import { EventsMonth } from "@/components/events/events-month";
 import { EventsHeader, EventsShowTabs } from "@/components/events/events-header";
@@ -35,8 +36,7 @@ import {
   dateKeyInZone,
   formatCost,
   formatWhen,
-  agendaColumns,
-  groupForAgenda,
+  agendaGroups,
   isTripIdea,
   statusBadge,
   tripBadge,
@@ -76,89 +76,6 @@ const RESPONSE_LABELS: Record<string, string> = {
   dismissed: "Dismissed",
 };
 
-export function AgendaCard({ item, date }: { item: EventItem; date?: string }) {
-  const { event } = item;
-  const tz = event.schedule.timezone;
-  const startKey = date ?? dateKeyInZone(event.schedule.start, tz);
-  const [y, m, d] = startKey.split("-").map(Number);
-  const cat = CATEGORY_META[event.category];
-  const badge = statusBadge(event.status, event.updates);
-  const km = item.rec.distanceKm;
-  const responseLabel = RESPONSE_LABELS[item.response];
-  return (
-    <div
-      className={cn(
-        "flex min-h-16 items-start gap-2.5 rounded-2xl border p-2.5",
-        SURFACE,
-        LINE,
-      )}
-      data-testid={`events-card-${item.eventId}`}
-    >
-      <Link href={`/${encodeURIComponent(item.eventId)}`} className="flex min-w-0 flex-1 items-start gap-2.5">
-      <DateBadge
-        tone={cat.tone}
-        top={new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
-          month: "short",
-          timeZone: "UTC",
-        })}
-        num={d}
-        size={44}
-      />
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <div
-          className={cn(
-            SERIF,
-            "line-clamp-2 text-base font-bold leading-snug text-[#1a1612] dark:text-foreground",
-            event.status === "cancelled" && "line-through",
-          )}
-        >
-          {event.title}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className={cn("text-sm", MUTED)}>
-            {formatWhen(event.schedule, "12h")}
-            {km !== undefined && ` · ${km.toFixed(1)} km`}
-            {` · ${formatCost(event.cost)}`}
-          </span>
-          <ToneChip tone={cat.tone}>{cat.label}</ToneChip>
-          {responseLabel && (
-            <ToneChip tone={item.response === "going" ? "leaf" : "stone"}>
-              {responseLabel}
-            </ToneChip>
-          )}
-          {badge && <ToneChip tone={badge.tone}>{badge.label}</ToneChip>}
-          {item.closeToHome === true && (
-            <ToneChip tone="leaf" data-testid={`events-close-${item.eventId}`}>
-              Close to home
-            </ToneChip>
-          )}
-          {item.hasUnseenUpdate && (
-            <ToneChip
-              tone="clay"
-              data-testid={`events-changed-${item.eventId}`}
-            >
-              Changed
-            </ToneChip>
-          )}
-        </div>
-      </div>
-      </Link>
-      {hasMapLocation(event.location) && (
-        <a
-          href={mapUrl(event.location)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={MAP_BTN}
-          aria-label={`Open ${event.location.venueName || event.title} in Google Maps`}
-          data-testid={`events-card-map-${item.eventId}`}
-        >
-          <MapPin className="h-4 w-4" aria-hidden="true" />
-          Map
-        </a>
-      )}
-    </div>
-  );
-}
 
 function TripCard({ item }: { item: EventItem }) {
   return (
@@ -362,8 +279,12 @@ function Overview({ day }: { day?: string }) {
     () => (filters.when === "any" ? undefined : dayAllowed(filters.when, today, filters.range)),
     [filters.when, today, filters.range],
   );
-  const { next14, later, dates } = useMemo(
-    () => groupForAgenda(calendarItems, today, dayOk),
+  const agenda = useMemo(
+    () =>
+      agendaGroups(calendarItems, today, dayOk).map((g) => ({
+        ...g,
+        label: dayHeading(g.date, today),
+      })),
     [calendarItems, today, dayOk],
   );
   const counts4 = useMemo(() => kindCounts(items, filters, ctx), [items, filters, ctx]);
@@ -441,7 +362,6 @@ function Overview({ day }: { day?: string }) {
   const showAllClasses = () => setFilters({ kind: "classes" });
   const fullShelf = filters.kind === "classes";
   const statusCounts = status?.counts;
-  const columns = useMemo(() => agendaColumns(next14, 3), [next14]);
 
   return (
     <div
@@ -515,7 +435,7 @@ function Overview({ day }: { day?: string }) {
             </div>
           )}
         </div>
-      ) : next14.length === 0 && later.length === 0 && trips.length === 0 && classItems.length === 0 ? (
+      ) : agenda.length === 0 && trips.length === 0 && classItems.length === 0 ? (
         <div className="space-y-3">
           {tripChip && <TripIdeas trips={trips} chipOn tripsEnabled={tripsEnabled} />}
           <NoneMatch onClear={clearFilters} />
@@ -528,63 +448,7 @@ function Overview({ day }: { day?: string }) {
           ) : (
             <EventsClassesShelf items={classItems} limit={4} onShowAll={showAllClasses} />
           )}
-          <section aria-labelledby="events-next14" className="space-y-2">
-            <h2
-              id="events-next14"
-              className={cn(SERIF, "text-2xl font-bold", SATCHEL_TONES.clay.fg)}
-            >
-              Next 14 days
-            </h2>
-            {next14.length === 0 && (
-              <p className={cn("text-base", MUTED)}>
-                Nothing in the next two weeks.
-              </p>
-            )}
-            <div className="space-y-2 lg:grid lg:grid-cols-3 lg:items-start lg:gap-3 lg:space-y-0">
-              {columns.map((col, i) => (
-                <div key={i} className="space-y-2 lg:space-y-3">
-                  {col.map((group) => (
-                    <div
-                      key={group.date}
-                      className="space-y-1.5"
-                      data-testid={`events-day-${group.date}`}
-                    >
-                      <h3 className="text-base font-bold text-[#1a1612] dark:text-foreground">
-                        <Link
-                          href={`/day/${group.date}`}
-                          className="underline-offset-2 hover:underline"
-                          data-testid={`events-day-link-${group.date}`}
-                        >
-                          {dayHeading(group.date, today)}
-                        </Link>
-                      </h3>
-                      {group.items.map((item) => (
-                        <AgendaCard key={item.eventId} item={item} date={group.date} />
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          </section>
-          {later.length > 0 && (
-            <section aria-labelledby="events-later" className="space-y-2">
-              <h2
-                id="events-later"
-                className={cn(
-                  SERIF,
-                  "text-xl font-bold text-[#1a1612] dark:text-foreground",
-                )}
-              >
-                Later
-              </h2>
-              <div className="grid gap-2 lg:grid-cols-3 xl:grid-cols-4">
-                {later.map((item) => (
-                  <AgendaCard key={item.eventId} item={item} date={dates.get(item)} />
-                ))}
-              </div>
-            </section>
-          )}
+          <EventsAgenda groups={agenda} onOpenDay={openDay} />
         </div>
       )}
     </div>

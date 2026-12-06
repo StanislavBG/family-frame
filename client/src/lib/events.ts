@@ -345,28 +345,26 @@ export function groupForAgenda<T extends { event: { schedule: ScheduleLike } }>(
 }
 
 /**
- * Split day groups into `columns` columns in date order, balanced by item
- * count. A day group is never split. Always returns exactly `columns` arrays.
+ * One list grouped by day, ascending from today, with no 14-day cut: each item
+ * sits under the single day groupForAgenda assigns it; past items are dropped.
  */
-export function agendaColumns<T>(
-  groups: { date: string; items: T[] }[],
-  columns: number,
-): { date: string; items: T[]; }[][] {
-  const count = Math.max(1, Math.floor(columns) || 1);
-  const out: { date: string; items: T[] }[][] = Array.from({ length: count }, () => []);
-  const total = groups.reduce((n, g) => n + g.items.length, 0);
-  const target = Math.ceil(total / count);
-  let col = 0;
-  let size = 0;
-  for (const group of groups) {
-    if (col < count - 1 && size > 0 && size + group.items.length > target) {
-      col += 1;
-      size = 0;
-    }
-    out[col].push(group);
-    size += group.items.length;
+export function agendaGroups<T extends { event: { schedule: ScheduleLike } }>(
+  items: T[],
+  todayIso: string,
+  allowed?: (date: string) => boolean,
+): { date: string; items: T[] }[] {
+  const { dates } = groupForAgenda(items, todayIso, allowed);
+  const byDate = new Map<string, T[]>();
+  for (const item of items) {
+    const date = dates.get(item);
+    if (!date || date < todayIso) continue;
+    const list = byDate.get(date);
+    if (list) list.push(item);
+    else byDate.set(date, [item]);
   }
-  return out;
+  return Array.from(byDate.keys())
+    .sort()
+    .map((date) => ({ date, items: byDate.get(date)! }));
 }
 
 function formatDay(iso: string, tz: string): string {
