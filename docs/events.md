@@ -173,7 +173,7 @@ Filter groups. Each group answers one question and the groups combine (all must 
 | --- | --- | --- |
 | Search | Free text | Every word must appear in the title, summary, venue, city or organizer; case- and accent-insensitive |
 | Show | The household's response | All open (default, hides not-interested and dismissed), New, Interested, Going, Not for us |
-| When | Days only | Any day, Today, This weekend, Next 7 days, Sat & Sun, Pick dates (a from–to range) |
+| When | Days only | Any day, Today, This weekend, Next 7 days, Sat & Sun, Pick dates (a from–to range; the filter changes only on Apply) |
 | What | Kind of thing only | Everything, Classes & sign-ups, Half-day outings, Day trips, Weekend getaways (with counts that honour the other groups) |
 | How far | Distance only | Any distance, Close to home (5 miles or same city), Nearby (under 45 minutes' drive) |
 | Cost | Price | Any price, Free, Paid / Ticketed |
@@ -182,11 +182,11 @@ Filter groups. Each group answers one question and the groups combine (all must 
 
 Rule: When means days, What means kind and How far means distance. Keep them apart: "Sat & Sun" is things that happen on those days (When), "Weekend getaways" is the trip idea (What), and "Close to home" is never a When or What choice. Trip ideas have no dates, so When does not filter them. A new filter must fit one of these meanings or become its own group.
 
-Browse state (view, filters including search and the picked date range, selected day, month, last open day) is one object kept per browser session under `ff.events.browse.v1` with `useSessionState` and rebuilt through `parseBrowse` (unknown values fall back field by field; Pick dates without a valid range falls back to Any day). Choosing a When option moves the selected day to the first matching day.
+Browse state (view, filters including search and the picked date range, selected day, month, last open day) is one object kept per browser session under `ff.events.browse.v1` with `useSessionState` and rebuilt through `parseBrowse` (unknown values fall back field by field; Pick dates without a valid range falls back to Any day). The selected day follows When and Quick picks: when the chosen option rules out the current selected day, it moves to the first matching day, searching from today (`applyFilterPatch` in `pages/events.tsx`).
 
-Discovery bar (`events-discovery-bar.tsx`). One row holds the search box and, with 2 or more people, the For picker (Everyone or one person). Below it are four pills, When, What, How far and Cost; each shows its current choice and is highlighted when not at its default. Tapping a pill opens one shared options panel under the row (Pick dates adds two date inputs); only one panel is open at a time. The row ends with "X of Y events" and Clear all, which resets every filter. The topic row under the bar is a scrolling list of topic chips (All topics, then one per category in use).
+Discovery bar (`events-discovery-bar.tsx`). One row holds the search box and, with 2 or more people, the For picker (Everyone or one person). Below it are four pills, When, What, How far and Cost; each shows its current choice and is highlighted when not at its default. Tapping a pill opens one shared options panel under the row (Pick dates adds two date inputs and an Apply button; the filter changes only on Apply); only one panel is open at a time. The row ends with "X of Y events" and Clear all, which resets every filter. The topic row under the bar is a scrolling list of topic chips (All topics, then one per category in use).
 
-Show tabs (`events-header.tsx`). The Show group is a tab row above the list, each tab with its count; counts honour every other group, search included (`responseCounts`).
+Show tabs (`events-header.tsx`). The Show group is a tab row below the discovery bar and topic row, above the list, each tab with its count; counts honour every other group, search included (`responseCounts`).
 
 Day view. Route `/day/YYYY-MM-DD` inside the Events app (bad dates are rejected by `parseDayParam` and fall back to the overview). It lists that day's existing events grouped by Morning, Afternoon, Evening, Classes you can sign up for, and Open all day (`dayViewSections` in `client/src/lib/events-day.ts`), with a week strip to jump across days (`dayStrip`). Component: `events-day-view.tsx`. Entry points:
 
@@ -207,12 +207,12 @@ Code: `pages/events.tsx` (overview), `components/events/` (`event-hero.tsx` even
 
 Overview layout:
 
-- Header (`events-header.tsx`): title, the new / going / changed counts, and an Agenda | Month | Day switch; the Show tabs sit under it.
-- Agenda (`events-agenda.tsx`): one list grouped by date (`agendaGroups` in `client/src/lib/events.ts`); each date heading opens that day's Day view.
+- Header (`events-header.tsx`): title, the new / going / changed counts, and an Agenda | Month | Day switch. The Show tabs sit below the discovery bar and topic row.
+- Agenda (`events-agenda.tsx`): one list grouped by date (`agendaGroups` in `client/src/lib/events.ts`); each day is ordered by start time and has a short heading (for example 'Today · Sat, Dec 5'); each date heading opens that day's Day view.
 - Month (`events-month.tsx`): the month grid with previous and next month; tapping a day opens the Day view for that day.
 - Day view (`events-day-view.tsx`): previous and next day, then a week strip with previous and next week buttons. Each event is a card (`events-day-card.tsx`) with an Interested star, Sign up (when the event needs it) and Map (when it has a location).
 - Interested star (`events-interested-toggle.tsx`): one tap marks the event Interested. There is no un-interest here; once Interested or Going, the pressed star opens the event page, where the response can be changed.
-- Side rail (`events-side-rail.tsx`): a schematic places map (pins placed by venue on a plain box, with no map tiles and no home dot; tapping it opens a larger Places dialog), Quick picks (`QUICK_PICKS`, each applies a filter preset) and Your week. The main column and the rail sit in one wrapping row, so on narrow screens the rail wraps under the main column.
+- Side rail (`events-side-rail.tsx`): a schematic places map (pins placed by venue on a plain box, with no map tiles and no home dot; each pin is a 44px touch target that opens the place in Google Maps), the top 3 places listed under it, an Open map view button that opens the larger Places dialog, Quick picks (`QUICK_PICKS`, each applies a filter preset) and Your week. The main column and the rail sit in one wrapping row, so on narrow screens the rail wraps under the main column.
 - The event page (`EventHero`) has three columns from `lg`, with `EventActions` in the first, and scales the whole page to fit one wall screen with `useFitScale()` instead of scrolling. That rule ("Dashboard fits one wall screen": scale to fit, never drop sections) is owned by .claude/rules/people.md.
 
 Actions (`event-actions.tsx`):
