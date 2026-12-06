@@ -13,7 +13,7 @@ the prompt in the body, appends the step's JSON schema to the prompt text, refus
 `NotebookEdit`, and enforces a session budget per runner. The mail intake imports the same runner.
 
 Status on 2026-12-05: every run is a Session Manager Task (`POST /admin/tasks`, `sm-tasks.ts`) on the persona
-`family-frame-haiku-4-5-20251001-high` (`.claude/agents/`), which pins `claude-haiku-4-5-20251001` at effort
+[`family-frame-haiku-4-5-20251001-high`](../.claude/agents/family-frame-haiku-4-5-20251001-high.md), which pins `claude-haiku-4-5-20251001` at effort
 `high`. Each call carries `caller.pipeline` / `caller.step` (the table below), `runtime.tools` and
 `runtime.allowedTools` set to the step's tools, `disableAutoMemory`, and the scratch dir as `runtime.cwd`. The
 reply is read from `envelope.structured_output`, else `envelope.result`. SM's answers decide: `rate_limited`,
