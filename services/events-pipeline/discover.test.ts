@@ -583,3 +583,76 @@ test("verifyReserve holds search sessions back", async () => {
   const stats = await run({ ff: f.ff, runner, limits: { maxTasksPerArea: 5, maxSearches: 4, verifyReserve: 3 } });
   assert.equal(stats.searches, 1);
 });
+
+// Everyday rules wiring: fallback distances, avoided places, ages ahead.
+const home = { lat: 45.5, lon: -122.6 };
+const cityGeo = (dLat: number) => ({ geocode: async (q: string) => (q.includes("1 Main St") ? home : { lat: home.lat + dLat, lon: home.lon }) });
+const prefsState = (id: string, p: Record<string, unknown>) => state(id, { preferences: eventPreferencesSchema.parse(p) });
+
+test("city-level geocode leaves stored event without coordinates and publishes with distanceKm", async () => {
+  const db = openEventsDb(":memory:");
+  const f = fakeFf([household("h1")], { h1: prefsState("h1", { maxDistanceKm: 50 }) });
+  const stats = await runDiscover({ db, links: okLinks, geocoder: cityGeo(0.05), now, runId: "r", limits, ff: f.ff, runner: fakeRunner(found(candidate)) });
+  assert.equal(stats.geocodeHits, 1);
+  assert.equal(stats.published, 1);
+  assert.equal(f.puts[0].event.location.lat, undefined);
+  assert.ok((f.puts[0].distanceKm ?? 0) > 5);
+  const { listEventsInArea } = await import("./db");
+  const stored = listEventsInArea(db, areaKey(address), "2026-01-01", "2027-01-01");
+  assert.equal(stored[0].location.lat, undefined);
+});
+
+test("fallback distance enforces maxDistanceKm", async () => {
+  const at = async (maxDistanceKm: number) => {
+    const f = fakeFf([household("h1")], { h1: prefsState("h1", { maxDistanceKm }) });
+    const stats = await run({ ff: f.ff, geocoder: cityGeo(0.36), runner: fakeRunner(found(candidate)) });
+    return { stats, f };
+  };
+  const near = await at(16);
+  assert.equal(near.stats.published, 0);
+  assert.equal(near.stats.skippedByReason["beyond max distance"], 1);
+  const wide = await at(50);
+  assert.equal(wide.stats.published, 1);
+  assert.equal(Math.round(wide.f.puts[0].distanceKm ?? 0), 40);
+});
+
+test("avoided city is not published; same event is without the avoid list", async () => {
+  const seattle = { ...candidate, city: "Seattle", region: "WA" };
+  const f1 = fakeFf([household("h1")], { h1: prefsState("h1", { everydayAvoidPlaces: ["Seattle"] }) });
+  const s1 = await run({ ff: f1.ff, runner: fakeRunner(found(seattle)) });
+  assert.equal(s1.published, 0);
+  assert.equal(s1.skippedByReason["avoided place"], 1);
+  const f2 = fakeFf([household("h1")], {});
+  const s2 = await run({ ff: f2.ff, runner: fakeRunner(found(seattle)) });
+  assert.equal(s2.published, 1);
+});
+
+test("class outgrown by term start is skipped only with memberAgesAhead", async () => {
+  const toddlerClass = { ...classCand, ageMax: 2 };
+  const hh = (ahead?: number[]): FfHousehold => ({ ...household("h1"), memberAges: [40, 2, 45], ...(ahead ? { memberAgesAhead: ahead } : {}) });
+  const f1 = fakeFf([hh()], {});
+  const s1 = await run({ ff: f1.ff, runner: confirmingRunner(found(toddlerClass)) });
+  assert.equal(s1.published, 1);
+  const f2 = fakeFf([hh([40, 3, 45])], {});
+  const s2 = await run({ ff: f2.ff, runner: confirmingRunner(found(toddlerClass)) });
+  assert.equal(s2.published, 0);
+  assert.equal(s2.skippedByReason["outgrown by term start"], 1);
+});
+
+test("search prompt avoids only places every household in the area avoids", async () => {
+  const promptsFor = async (households: FfHousehold[], states: Record<string, FfState>) => {
+    const prompts: string[] = [];
+    const runner: HaikuRunner = {
+      run: async (input) => {
+        if (input.prompt.startsWith("Find real")) prompts.push(input.prompt);
+        return { ok: true, data: { candidates: [] } };
+      },
+    };
+    await run({ ff: fakeFf(households, states).ff, runner });
+    return prompts.join("\n");
+  };
+  const one = await promptsFor([household("h1")], { h1: prefsState("h1", { everydayAvoidPlaces: ["Seattle"] }) });
+  assert.ok(one.includes("Seattle"), "positive control: a lone avoiding household puts Seattle in the prompt");
+  const two = await promptsFor([household("h1"), household("h2")], { h1: prefsState("h1", { everydayAvoidPlaces: ["Seattle"] }) });
+  assert.ok(!two.includes("Seattle"), two);
+});

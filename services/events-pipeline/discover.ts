@@ -36,7 +36,17 @@ import { explainBatch } from "./explain";
 import { verifyPicks, type VerifyOutcome } from "./verify";
 import type { FfClient, FfHousehold, FfState } from "./ff-client";
 import { householdProfile } from "../../shared/events-profile";
-import { areaKey as areaKeyOf, estimateDriveMinutes, geocodeHousehold, tripTypeFor, type Geocoder } from "./geo";
+import {
+  areaKey as areaKeyOf,
+  estimateDriveMinutes,
+  geocodeEventLocation,
+  geocodeHousehold,
+  haversineKm,
+  tripTypeFor,
+  type EventGeocode,
+  type Geocoder,
+} from "./geo";
+import { canonicalCity } from "../../shared/events-proximity";
 import type { HaikuRunner } from "./haiku";
 import { hasOfficialSource } from "../../shared/events-sources";
 import { createLinkChecker, type LinkResult, type LinkStats } from "./links";
@@ -44,7 +54,7 @@ import { createLinkChecker, type LinkResult, type LinkStats } from "./links";
 type LinkChecker = ReturnType<typeof createLinkChecker>;
 import { isNearDuplicate, mergeDuplicate, normalizeCandidate } from "./normalize";
 import { rankForHousehold, type BusyInterval, type RankLimits } from "./rank";
-import { ageBandsFromAges, planSearchTasks, runSearchTask, type WindowKey } from "./search";
+import { audienceFor, planSearchTasks, runSearchTask, type WindowKey } from "./search";
 
 const DAY_MS = 86_400_000;
 const NEVER = "9999-12-31T00:00:00.000Z";
@@ -110,6 +120,21 @@ interface Active {
   lon: number | null;
   feedback: FeedbackEntry[];
   learned: PreferenceSummary;
+}
+
+/** Places every household in the group avoids (compared by canonicalCity), using the first household's spelling. */
+function commonAvoidPlaces(group: Active[]): string[] {
+  const lists = group.map((g) => ({ places: g.state.preferences.everydayAvoidPlaces ?? [], region: g.h.address.region ?? "" }));
+  const [head, ...rest] = lists;
+  return head.places.filter((p) => {
+    const c = canonicalCity(p, head.region);
+    return c !== "" && rest.every((l) => l.places.some((q) => canonicalCity(q, l.region) === c));
+  });
+}
+
+function storedNextCheckAt(db: EventsDb, id: string): string | null {
+  const r = db.prepare("SELECT next_check_at FROM events WHERE id = ?").get(id);
+  return r?.next_check_at == null ? null : String(r.next_check_at);
 }
 
 export const addressHashOf = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -244,6 +269,8 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
   let stopped = false;
   // Only a runner failure (budget-exhausted or rate-limited) switches explain and verify to the refusing runner.
   let runnerFailed = false;
+  // Event geocodes for this run by stored event id (nulls cached too); 'full' hits are also stored on the event.
+  const eventGeo = new Map<string, EventGeocode | null>();
   const byArea = new Map<string, Active[]>();
   for (const a of active) byArea.set(a.areaKey, [...(byArea.get(a.areaKey) ?? []), a]);
 
@@ -255,6 +282,7 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
       ...(first.region ? { region: first.region } : {}),
       country: first.country,
       radiusKm: Math.max(...group.map((g) => g.state.preferences.maxDistanceKm)),
+      avoidPlaces: commonAvoidPlaces(group),
     };
     const known = (): { title: string; date: string }[] => [
       ...listEventsInArea(db, areaKey, startedAt, horizonIso).filter(hasOfficialSource).map((e) => ({ title: e.title, date: e.schedule.start.slice(0, 10) })),
@@ -269,9 +297,7 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
       now,
       maxTasks: limits.maxTasksPerArea,
     });
-    const ages = group.flatMap((g) => g.h.memberAges);
-    const bands = ageBandsFromAges(ages);
-    const audienceHint = bands.length > 0 ? `Family with ${bands.join(", ")}` : "";
+    const audienceHint = audienceFor(group.flatMap((g) => g.h.memberAgesAhead ?? g.h.memberAges));
     const defaultTimezone = first.timezone ?? group[0].h.timezone ?? "UTC";
 
     for (const task of tasks) {
@@ -342,21 +368,23 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
           }
           if (item.off?.status === "ok") incoming.verification.confidence = 0.8;
           const loc = incoming.location;
+          let intakeGeo: EventGeocode | null | undefined;
           if (!loc.online && (loc.lat === undefined || loc.lon === undefined)) {
             // Public event location only; never the household's address.
-            const query = [loc.venueName, loc.address, loc.city, loc.region, loc.country].filter((p) => p && p.trim()).join(", ");
             try {
-              const g = await geocoder.geocode(query);
-              if (g) {
-                loc.lat = g.lat;
-                loc.lon = g.lon;
-                stats.geocodeHits += 1;
-              } else {
-                stats.geocodeMisses += 1;
-              }
+              intakeGeo = await geocodeEventLocation(geocoder, loc);
             } catch (e) {
-              stats.geocodeMisses += 1;
+              intakeGeo = null;
               console.error(`discover: event geocode failed: ${errMsg(e)}`);
+            }
+            if (intakeGeo) {
+              stats.geocodeHits += 1;
+              if (intakeGeo.level === "full") {
+                loc.lat = intakeGeo.lat;
+                loc.lon = intakeGeo.lon;
+              }
+            } else {
+              stats.geocodeMisses += 1;
             }
           }
           const existing =
@@ -366,6 +394,9 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
           if (existing) {
             const merged = mergeDuplicate(existing, incoming);
             upsertEvent(db, merged, areaKey, nextCheckAt(merged, now) ?? NEVER);
+            if (intakeGeo !== undefined && (merged.location.lat === undefined || merged.location.lon === undefined)) {
+              eventGeo.set(merged.id, intakeGeo);
+            }
             stats.merged += 1;
             const isClass = merged.tags.some((t) => t.trim().toLowerCase() === CLASS_TAG);
             if (!dryRun && isClass && JSON.stringify(existing.schedule) !== JSON.stringify(merged.schedule)) {
@@ -376,6 +407,7 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
             }
           } else {
             upsertEvent(db, incoming, areaKey, nextCheckAt(incoming, now) ?? NEVER);
+            if (intakeGeo !== undefined) eventGeo.set(incoming.id, intakeGeo);
             stats.newEvents += 1;
           }
         } catch (e) {
@@ -409,6 +441,31 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
           bump(stats.skippedByReason, "no official source");
         }
       }
+      const distanceKmById: Record<string, number> = {};
+      for (let i = 0; i < events.length; i += 1) {
+        const e = events[i];
+        if (e.location.online) continue;
+        if (e.location.lat !== undefined && e.location.lon !== undefined) continue;
+        let g = eventGeo.get(e.id);
+        if (g === undefined) {
+          try {
+            g = await geocodeEventLocation(geocoder, e.location);
+          } catch (err) {
+            g = null;
+            console.error(`discover: stored event geocode failed: ${errMsg(err)}`);
+          }
+          eventGeo.set(e.id, g);
+          if (g?.level === "full") {
+            const updated: FfEvent = { ...e, location: { ...e.location, lat: g.lat, lon: g.lon } };
+            upsertEvent(db, updated, a.areaKey, storedNextCheckAt(db, e.id) ?? nextCheckAt(updated, now) ?? NEVER);
+            events[i] = updated;
+            continue;
+          }
+        }
+        if (g && a.lat !== null && a.lon !== null) {
+          distanceKmById[e.id] = haversineKm({ lat: a.lat, lon: a.lon }, g);
+        }
+      }
       const knownIds = new Set(a.state.recommendations.map((r) => r.eventId));
       const knownFps = new Set(a.state.recommendations.map((r) => r.fingerprint));
       for (const r of listRecommendationsForHousehold(db, hhId)) {
@@ -427,6 +484,8 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
             country: a.h.address.country,
           },
           memberAges: a.h.memberAges,
+          ...(a.h.memberAgesAhead ? { memberAgesAhead: a.h.memberAgesAhead } : {}),
+          ...(a.lat !== null && a.lon !== null ? { distanceKmById } : {}),
           preferences: a.state.preferences,
           learned: a.learned,
         },
