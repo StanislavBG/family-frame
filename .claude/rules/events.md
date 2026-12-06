@@ -17,7 +17,7 @@ paths:
 - The street address lives only at `householdProfiles/<uid>` (`shared/household.ts`); never put it in `settings` or connections payloads (only city and country are copied to `settings.location`).
 - `/api/service/events/` is service-token only (`ff_svc_`, hash in `EVENTS_SERVICE_TOKEN_SHA256`); every per-household route re-checks current consent (not sharing = 404).
 - LLM prompts never contain the street address, names or birthdays; the service API sends member ages only.
-- Every `claude -p` call pins `--model` via `services/events-pipeline/haiku.ts`.
+- Every model call goes through `services/events-pipeline/haiku.ts`: a Session Manager Task with caller pipeline/step; direct `claude -p` (pinned `--model`) only when SM is unreachable (`docs/llm-calls.md`).
 - `services/events-pipeline` is Node 22 only (`node:sqlite`): keep it out of the root `npm test` and `npm run check`; use `npm run events:test` / `events:check`.
 - Every published event needs an official source on the organizer's own domain (`shared/events-sources.ts`); never weaken it to raise volume.
 - Read feedback entries only through `feedbackEntrySchema` in `listFeedback` (`server/events-service.ts`), never as a raw `FeedbackEntry`: RTDB drops empty arrays.

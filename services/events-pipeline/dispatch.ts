@@ -462,7 +462,7 @@ export async function runDispatch(opts: DispatchOptions): Promise<RunStats> {
     event = { ...event, cost };
     const askOfficial = !officialUrl || (officialRes !== null && badLink(officialRes));
 
-    const res = await runner.run({ prompt: buildPrompt(event, askOfficial), jsonSchema: CHECK_JSON_SCHEMA });
+    const res = await runner.run({ step: "check", prompt: buildPrompt(event, askOfficial), jsonSchema: CHECK_JSON_SCHEMA });
     if (!res.ok) {
       if (res.reason === "rate-limited" || res.reason === "budget-exhausted") break;
       stats.failed += 1;

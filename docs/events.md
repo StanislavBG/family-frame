@@ -25,7 +25,7 @@ Family Frame (Express + Firebase RTDB, on Replit)
    |  /api/service/events/*   (ff_svc_ token, consent re-checked per call)
    v
 local pipeline (operator's machine, cron, Node 22)  services/events-pipeline/
-   |-- claude -p --model Haiku (read-only web tools): search, extract, explain
+   |-- Haiku via Session Manager Tasks (read-only web tools): search, extract, explain
    '-- Nominatim (OpenStreetMap): geocode the address for distances
 ```
 
@@ -224,9 +224,9 @@ Category tones: `CATEGORY_META` in `client/src/lib/events.ts` maps every categor
 
 `services/events-pipeline/` is a separate package that runs on the operator's machine. How to set it up, run, schedule, lock, cap, profile and monitor it (commands, Node version, env file, timers, run stats, report, notifications) is owned by [services/events-pipeline/README.md](../services/events-pipeline/README.md); this section covers its design.
 
-Phases: discover (purge revoked households, search, dedupe, rank, explain, publish), re-check of known events (`dispatch.ts`), trip ideas (at the end of each `all` run) and watch (a household-only discovery shortly after a household opts in or changes its address). Every Haiku call goes through `services/events-pipeline/haiku.ts`, which pins the model and allows read-only web tools only.
+Phases: discover (purge revoked households, search, dedupe, rank, explain, publish), re-check of known events (`dispatch.ts`), trip ideas (at the end of each `all` run) and watch (a household-only discovery shortly after a household opts in or changes its address). Every Haiku call goes through `services/events-pipeline/haiku.ts`, which sends it to Session Manager Tasks with the model pinned and read-only web tools only ([llm-calls.md](llm-calls.md)).
 
-Modules (trip modules are described below): `cli.ts` (entry point and modes), `ff-client.ts` (service API client), `db.ts` (SQLite state), `geo.ts` (Nominatim, cached, one request at a time), `search.ts` (query planning per window), `haiku.ts` (`claude -p` runner), `normalize.ts` (raw result to `ffEventSchema`), `rank.ts` (scoring with learned weights, distance, busy overlap, dedupe), `explain.ts` (why-for-household/children text, template fallback), `discover.ts` (purge revoked, search, dedupe, rank, explain, publish), `dispatch.ts` (re-check due events, push changes), `sources.ts` (source policy: re-classify sources, official first, drop listing sign-up and ticket links), `links.ts` (link checker), `verify.ts` (official page check for sign-up picks), `purge.ts` (`purge-signups`), `trips.ts` (research one trip idea), `trips-run.ts` (trip pool per household).
+Modules (trip modules are described below): `cli.ts` (entry point and modes), `ff-client.ts` (service API client), `db.ts` (SQLite state), `geo.ts` (Nominatim, cached, one request at a time), `search.ts` (query planning per window), `haiku.ts` (model-call runner: Session Manager Tasks, direct `claude -p` only when SM is unreachable; see [llm-calls.md](llm-calls.md)), `normalize.ts` (raw result to `ffEventSchema`), `rank.ts` (scoring with learned weights, distance, busy overlap, dedupe), `explain.ts` (why-for-household/children text, template fallback), `discover.ts` (purge revoked, search, dedupe, rank, explain, publish), `dispatch.ts` (re-check due events, push changes), `sources.ts` (source policy: re-classify sources, official first, drop listing sign-up and ticket links), `links.ts` (link checker), `verify.ts` (official page check for sign-up picks), `purge.ts` (`purge-signups`), `trips.ts` (research one trip idea), `trips-run.ts` (trip pool per household).
 
 Search windows (`SEARCH_WINDOWS`), each searched again when due:
 

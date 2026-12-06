@@ -241,7 +241,7 @@ export async function verifyPicks(
     }
     let run;
     try {
-      run = await runner.run({ prompt: buildVerifyPrompt(batch), jsonSchema: VERIFY_JSON_SCHEMA, tools: ["WebFetch"] });
+      run = await runner.run({ step: "verify", prompt: buildVerifyPrompt(batch), jsonSchema: VERIFY_JSON_SCHEMA, tools: ["WebFetch"] });
     } catch (err) {
       unavailable(`failed: ${err instanceof Error ? err.message : "session error"}`);
       continue;

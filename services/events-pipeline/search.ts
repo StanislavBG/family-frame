@@ -280,6 +280,7 @@ export async function runSearchTask(
   audienceHint: string,
 ): Promise<SearchTaskResult> {
   const result = await runner.run({
+    step: "search",
     prompt: buildSearchPrompt(task, area, known, audienceHint),
     jsonSchema: RAW_CANDIDATES_JSON_SCHEMA,
   });

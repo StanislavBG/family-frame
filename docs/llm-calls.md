@@ -8,14 +8,22 @@ below, with a reason.
 
 ## The call site
 
-`services/events-pipeline/haiku.ts` (`createHaikuRunner`) is the only place that starts `claude -p`. It pins
-`--model claude-haiku-4-5-20251001`, sends the prompt on stdin, asks for JSON (`--json-schema`), refuses
-`Bash`, `Edit`, `Write` and `NotebookEdit`, and enforces a session budget per runner. The mail intake imports
-the same runner.
+`services/events-pipeline/haiku.ts` (`createHaikuRunner`) is the only place that starts a model call. It sends
+the prompt in the body, appends the step's JSON schema to the prompt text, refuses `Bash`, `Edit`, `Write` and
+`NotebookEdit`, and enforces a session budget per runner. The mail intake imports the same runner.
 
-Status on 2026-12-05: the runner still spawns `claude` directly. Routing it through Session Manager Tasks
-(with `caller.pipeline` / `caller.step` on every call and a spool-then-import fallback when the admin API is
-unreachable) is queued as a PRD.
+Status on 2026-12-05: every run is a Session Manager Task (`POST /admin/tasks`, `sm-tasks.ts`) on the persona
+`family-frame-haiku-4-5-20251001-high` (`.claude/agents/`), which pins `claude-haiku-4-5-20251001` at effort
+`high`. Each call carries `caller.pipeline` / `caller.step` (the table below), `runtime.tools` and
+`runtime.allowedTools` set to the step's tools, `disableAutoMemory`, and the scratch dir as `runtime.cwd`. The
+reply is read from `envelope.structured_output`, else `envelope.result`. SM's answers decide: `rate_limited`,
+`429` and `503 slot_timeout` stop the runner; `403 tasks_disabled` fails and stops it. Only when the admin API is
+unreachable (`admin-api.json`, env `FF_SM_ADMIN_API`, missing, or the connection still fails after one re-read)
+does the runner spawn `claude -p` directly with `--model` and `--effort high` pinned, and append an import record
+to a bounded spool (env `FF_SM_TASK_SPOOL`, at most 500 records and 7 days, `sm-task-spool.ts`); the next
+successful SM call sends it to `POST /admin/tasks/import`. **'Scripts may run Tasks'** must stay on for family-frame in
+Session Manager (Scheduler → Tasks; turned on 2026-12-05), or every run fails with `tasks_disabled`. The schema
+travels in the prompt until Session Manager accepts `runtime.jsonSchema`.
 
 ## Steps
 
