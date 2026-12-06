@@ -35,6 +35,7 @@
   "GET /api/config",
   "GET /api/weather/coords/:lat/:lon",
   "GET /api/weather/:city/:country",
+  "GET /api/map-tiles/:z/:x/:y.png",
   "GET /api/settings",
   "PATCH /api/settings",
   "GET /api/household/profile",

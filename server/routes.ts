@@ -6,6 +6,7 @@ import { registerMessagesRoutes } from "./apps/messages";
 import { registerChoresRoutes } from "./apps/chores";
 import { registerRecipesRoutes } from "./apps/recipes";
 import { registerWeatherRoutes } from "./apps/weather";
+import { registerMapTileRoutes } from "./map-tiles";
 import { registerCalendarRoutes } from "./apps/calendar";
 import { registerEventsRoutes } from "./apps/events";
 import { registerEventsServiceRoutes } from "./events-service-routes";
@@ -178,6 +179,7 @@ export async function registerRoutes(
   });
 
   registerWeatherRoutes(app);
+  registerMapTileRoutes(app);
 
   app.get("/api/settings", asyncHandler(async (req: Request, res: Response) => {
     const userId = req.headers["x-clerk-user-id"] as string;
