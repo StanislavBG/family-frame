@@ -58,8 +58,8 @@ test("ensureBundle builds once, reuses the bundle, and rebuilds when an input ch
 test("the launcher gives the same exit code and output as cli.ts under tsx", () => {
   const args = ["--not-a-mode"];
   const viaLauncher = spawnSync(process.execPath, [launcherPath, ...args], { cwd: root, encoding: "utf8", timeout: 60_000 });
-  const tsxCli = join(root, "node_modules", "tsx", "dist", "cli.mjs");
-  const viaTsx = spawnSync(process.execPath, [tsxCli, cliPath, ...args], { cwd: root, encoding: "utf8", timeout: 60_000 });
+  // node --import tsx, not the tsx CLI: the CLI opens an IPC pipe that sandboxes refuse (listen EPERM).
+  const viaTsx = spawnSync(process.execPath, ["--import", "tsx", cliPath, ...args], { cwd: root, encoding: "utf8", timeout: 60_000 });
   assert.equal(viaTsx.status, 2, viaTsx.stderr);
   assert.equal(viaLauncher.status, viaTsx.status, viaLauncher.stderr);
   assert.equal(viaLauncher.stdout, viaTsx.stdout);
