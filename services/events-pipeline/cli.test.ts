@@ -497,8 +497,14 @@ test("each phase's runner is built with that phase's run id (caller.runId)", asy
     refreshRunId = opts.runId;
     return { due: 0 } as never;
   };
+  let tripsRunId: string | undefined;
+  h.deps.runTrips = async (opts) => {
+    tripsRunId = opts.runId;
+    return {} as never;
+  };
   assert.equal(await main(["all"], h.deps), 0);
   assert.equal(built.length, 3);
+  assert.equal(tripsRunId, built[2]);
   assert.ok(built.every((id) => typeof id === "string" && id.length > 0));
   assert.equal(new Set(built).size, 3);
   const db = openEventsDb(h.deps.env!.EVENTS_DB_PATH!);

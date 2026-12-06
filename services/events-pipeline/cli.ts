@@ -222,6 +222,7 @@ export interface CliDeps {
   makeGeocoder?: (db: EventsDb, userAgent: string) => Geocoder;
   runWatch?: typeof runWatch;
   runDispatch?: typeof runDispatch;
+  runTrips?: typeof runTrips;
   notify?: (n: Notice) => void;
   tmpRoot?: string;
   sleep?: (ms: number) => Promise<void>;
@@ -380,12 +381,13 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
     const wantsDiscover = args.mode === "discover" || args.mode === "all";
     const wantsRefresh = args.mode === "refresh" || args.mode === "all";
     // Each phase's id exists before its runner so every Task carries caller.runId.
-    const discoverRunId = randomUUID();
-    const refreshRunId = randomUUID();
-    const tripsRunId = randomUUID();
+    const wantsTrips = args.mode === "all";
+    const discoverRunId = wantsDiscover ? randomUUID() : "";
+    const refreshRunId = wantsRefresh ? randomUUID() : "";
+    const tripsRunId = wantsTrips ? randomUUID() : "";
     const discoverRunner = wantsDiscover ? buildRunner(discoverRunId) : undefined;
     const refreshRunner = wantsRefresh ? buildRunner(refreshRunId) : undefined;
-    const tripsRunner = args.mode === "all" ? buildRunner(tripsRunId) : undefined;
+    const tripsRunner = wantsTrips ? buildRunner(tripsRunId) : undefined;
     const geocoder = buildGeocoder();
     const stats: { mode: Mode; dryRun: boolean; discover?: DiscoverStats; refresh?: DispatchStats | { due: number }; haiku?: HaikuUsage; ms?: number; pruned?: PruneCounts; trips?: TripRunStats } = {
       mode: args.mode,
@@ -437,7 +439,7 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
     }
     if (tripsRunner) {
       try {
-        stats.trips = await runTrips({ db, ff, runner: tripsRunner, now: now(), runId: tripsRunId, dryRun: args.dryRun, onlyHouseholdId: args.householdId });
+        stats.trips = await (deps.runTrips ?? runTrips)({ db, ff, runner: tripsRunner, now: now(), runId: tripsRunId, dryRun: args.dryRun, onlyHouseholdId: args.householdId });
       } catch (e) {
         // A trip failure is reported in the notice; it never changes the exit code.
         err(`events-pipeline trips failed: ${e instanceof Error ? e.message : String(e)}`);
