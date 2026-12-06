@@ -99,7 +99,7 @@ function setup(opts: { ahead?: number[]; prefs?: object; responses?: Record<stri
       start: "2026-10-10",
       category: "nature-animals",
       status: "scheduled",
-      response: r.response ?? "none",
+      response: r.response ?? "new",
       feedback: null,
       calendarLinked: false,
       recommendedAt: "t",
@@ -308,6 +308,41 @@ test("full pool without half-day replaces the oldest unanswered trip of a double
   const ids = listPublishedForHousehold(c.db, "h1").map((r) => r.eventId);
   assert.equal(ids.includes(w1.event.id), false);
   assert.equal(ids.length, 3);
+});
+
+test("full pool of 'new' trips replaces the oldest weekend with a half-day", async () => {
+  const w1 = trip("weekend", "A", now);
+  const d = trip("day-trip", "B", now);
+  const w2 = trip("weekend", "C", now);
+  const c = setup({
+    ahead: [5],
+    responses: { [w1.event.id]: { response: "new" }, [d.event.id]: { response: "new" }, [w2.event.id]: { response: "new" } },
+    next: () => raw("half-day", "Gresham"),
+  });
+  publish(c, w1, past);
+  publish(c, d, now);
+  publish(c, w2, now);
+  const s = await run(c);
+  assert.equal(s.created, 1);
+  assert.equal(c.puts[0].trip?.type, "half-day");
+  assert.deepEqual(c.withdrawn, [w1.event.id]);
+});
+
+test("full pool whose weekends are 'interested' is not replaced", async () => {
+  const w1 = trip("weekend", "A", now);
+  const d = trip("day-trip", "B", now);
+  const w2 = trip("weekend", "C", now);
+  const c = setup({
+    ahead: [5],
+    responses: { [w1.event.id]: { response: "interested" }, [d.event.id]: { response: "new" }, [w2.event.id]: { response: "interested" } },
+    next: () => raw("half-day", "Gresham"),
+  });
+  publish(c, w1, past);
+  publish(c, d, now);
+  publish(c, w2, now);
+  const s = await run(c);
+  assert.equal(s.created, 0);
+  assert.equal(c.prompts.length, 0);
 });
 
 test("full pool replacement keeps the old trip when half-day research fails", async () => {

@@ -162,3 +162,9 @@ test("half-day prompt: 3-5 hours, 45 minutes, avoided places welcome, no private
   assert.doesNotMatch(buildTripPrompt(promptInput({ type: "half-day" })), /welcome/);
   assert.doesNotMatch(buildTripPrompt(promptInput({ everydayAvoidPlaces: ["Seattle"] })), /Seattle/);
 });
+
+test("half-day prompt drops digit-bearing avoid places and keeps city names", () => {
+  const p = buildTripPrompt(promptInput({ type: "half-day", everydayAvoidPlaces: ["Seattle", "123 Main Ave"] }));
+  assert.match(p, /Seattle/);
+  assert.doesNotMatch(p, /123|Main Ave/);
+});

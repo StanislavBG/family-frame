@@ -145,7 +145,9 @@ export async function runTrips(opts: TripRunOptions): Promise<TripRunStats> {
         if (!halfDaySupported || active.some((r) => r.trip?.type === "half-day")) continue;
         const unanswered = (r: RecommendationInput) => {
           const st = byEvent.get(r.event.id);
-          return !st || ((st.response === "none" || st.response === "") && !st.calendarLinked);
+          if (!st) return true;
+          const resp = st.response as string | undefined;
+          return (resp === undefined || resp === "new" || resp === "none" || resp === "") && !st.calendarLinked && !st.withdrawn;
         };
         const open = active.filter(unanswered);
         const kind = (["weekend", "day-trip"] as TripKind[]).find((k) => open.filter((r) => r.trip?.type === k).length >= 2);

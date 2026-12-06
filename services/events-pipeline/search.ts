@@ -188,7 +188,7 @@ export function audienceFor(ages: number[]): string {
 }
 
 /** Avoid-place names safe for a prompt: one line, non-empty, no digits (could be a street address). */
-function safeAvoidPlaces(places: string[] | undefined): string[] {
+export function safeAvoidPlaces(places: string[] | undefined): string[] {
   return (places ?? []).map(oneLine).filter((p) => p.length > 0 && !/\d/.test(p));
 }
 

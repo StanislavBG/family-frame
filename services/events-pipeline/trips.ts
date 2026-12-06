@@ -3,6 +3,7 @@ import type { EventCategory, FfEvent, RecommendationInput } from "../../shared/e
 import { PROFILE_GUIDANCE, householdProfile } from "../../shared/events-profile";
 import { TRIP_DRIVE_LIMITS, estimateDriveMinutes, haversineKm } from "./geo";
 import type { HaikuRunner } from "./haiku";
+import { safeAvoidPlaces } from "./search";
 import { eventIdFromFingerprint, fingerprint } from "./normalize";
 
 // Researches one trip idea (day trip or weekend) for a household with Haiku and
@@ -131,7 +132,7 @@ export function buildTripPrompt(input: TripPromptInput): string {
   const limit = driveLimit(input.type);
   const profile = householdProfile(input.memberAges).lines;
   const known = input.existingTripTitles.slice(0, MAX_KNOWN_TRIPS);
-  const avoid = (input.everydayAvoidPlaces ?? []).map(oneLine).filter(Boolean).slice(0, 20);
+  const avoid = safeAvoidPlaces(input.everydayAvoidPlaces).slice(0, 20);
   const lines = [
     input.type === "weekend"
       ? `Research ONE weekend trip idea (1-2 nights) for a family living near ${place}.`
