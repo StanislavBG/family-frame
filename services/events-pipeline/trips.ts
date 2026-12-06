@@ -307,7 +307,7 @@ export async function planTrip(
   input: TripPromptInput,
   ctx: TripParseContext,
 ): Promise<{ ok: true; rec: RecommendationInput } | { ok: false; reason: string }> {
-  const result = await runner.run({ prompt: buildTripPrompt(input), jsonSchema: TRIP_JSON_SCHEMA });
+  const result = await runner.run({ step: "trips", prompt: buildTripPrompt(input), jsonSchema: TRIP_JSON_SCHEMA });
   if (!result.ok) return { ok: false, reason: `${result.reason}: ${result.detail}` };
   const rec = parseTripResult(result.data, ctx);
   if (!rec) return { ok: false, reason: "bad-output: trip result failed validation or is too far" };

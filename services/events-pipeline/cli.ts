@@ -218,7 +218,7 @@ export interface CliDeps {
   loadEnvFile?: (path: string) => void;
   openDb?: (path: string) => EventsDb;
   makeFf?: (cfg: CliConfig) => FfClient;
-  makeRunner?: (opts: { maxSessions: number; cwd: string }) => HaikuRunner & { usage?(): HaikuUsage };
+  makeRunner?: (opts: { pipeline: "events"; maxSessions: number; cwd: string }) => HaikuRunner & { usage?(): HaikuUsage };
   makeGeocoder?: (db: EventsDb, userAgent: string) => Geocoder;
   runWatch?: typeof runWatch;
   runDispatch?: typeof runDispatch;
@@ -324,7 +324,7 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
     db = open(cfg.dbPath);
     const ff = (deps.makeFf ?? ((c) => createFfClient({ baseUrl: c.baseUrl, token: c.token })))(cfg);
     const openDbNow = db;
-    const buildRunner = () => (deps.makeRunner ?? ((o) => createHaikuRunner(o)))({ maxSessions: args.maxSessions, cwd: scratch });
+    const buildRunner = () => (deps.makeRunner ?? ((o) => createHaikuRunner(o)))({ pipeline: "events", maxSessions: args.maxSessions, cwd: scratch });
     const buildGeocoder = () => (deps.makeGeocoder ?? ((d, ua) => createGeocoder({ db: d, userAgent: ua })))(openDbNow, cfg.nominatimUserAgent);
 
     if (args.mode === "watch") {

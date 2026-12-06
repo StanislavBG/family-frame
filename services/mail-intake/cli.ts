@@ -23,7 +23,7 @@ export interface CliDeps {
   readFile?: (path: string) => string;
   out?: (line: string) => void;
   err?: (line: string) => void;
-  makeRunner?: (opts: { maxSessions: number; cwd: string }) => HaikuRunner;
+  makeRunner?: (opts: { pipeline: "inbox"; maxSessions: number; cwd: string }) => HaikuRunner;
 }
 
 const REQUIRED = [
@@ -120,7 +120,7 @@ async function runCommand(deps: CliDeps, out: (s: string) => void, err: (s: stri
       base: cfg.inboxAddress,
       log: err,
       organize: scratch
-        ? { runner: (deps.makeRunner ?? ((o) => createHaikuRunner(o)))({ maxSessions: 1, cwd: scratch }) }
+        ? { runner: (deps.makeRunner ?? ((o) => createHaikuRunner(o)))({ pipeline: "inbox", maxSessions: 1, cwd: scratch }) }
         : undefined,
     });
     out(JSON.stringify(summary));

@@ -193,6 +193,7 @@ export async function explainBatch(
     if (!stopped) {
       try {
         const run = await runner.run({
+          step: "explain",
           prompt: buildExplainPrompt(digest, batch),
           jsonSchema: EXPLAIN_JSON_SCHEMA,
           tools: [],

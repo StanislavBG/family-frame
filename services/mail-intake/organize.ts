@@ -105,6 +105,7 @@ export async function organizeMessage(
   let result;
   try {
     result = await runner.run({
+      step: "organize",
       prompt: buildOrganizePrompt(input),
       jsonSchema: ORGANIZE_JSON_SCHEMA,
       tools: [],
