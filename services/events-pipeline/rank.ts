@@ -1,7 +1,7 @@
 import type { EventCategory, EventPreferences, FfEvent } from "../../shared/events";
 import type { PreferenceSummary } from "../../shared/events-preferences";
-import { isCloseToHome } from "../../shared/events-proximity";
-import { isClassOrLesson, isClassTitle } from "../../shared/events-activity";
+import { canonicalCity, isCloseToHome } from "../../shared/events-proximity";
+import { agesInYears, isClassOrLesson, isClassTitle } from "../../shared/events-activity";
 import { titleSimilarity } from "./normalize";
 
 // Pure scorer: picks which repository events to recommend to one household.
@@ -49,6 +49,10 @@ export interface RankInput {
     /** City, region and country only; never the street address. */
     place?: { city: string; region?: string; country: string };
     memberAges: number[];
+    /** Member ages at a later date (e.g. 90 days ahead, term start); defaults to memberAges. */
+    memberAgesAhead?: number[];
+    /** Distance by event id from a caller-side fallback geocode, for events without coordinates. */
+    distanceKmById?: Record<string, number>;
     preferences: EventPreferences;
     learned: PreferenceSummary;
   };
@@ -217,6 +221,40 @@ function dayTimeFit(
   return { fit, dayMatch, timeMatch };
 }
 
+export interface EverydayContext {
+  distanceKm?: number;
+  maxDistanceKm: number;
+  avoidPlaces: string[];
+  homeKnown: boolean;
+}
+
+/** Why an event breaks the everyday rules (avoided place, distance), or null. Online events never violate. */
+export function everydayViolation(
+  event: Pick<FfEvent, "location">,
+  ctx: EverydayContext,
+): string | null {
+  const loc = event.location;
+  if (loc.online) return null;
+  const city = canonicalCity(loc.city ?? "", loc.region ?? "");
+  if (city && ctx.avoidPlaces.some((p) => canonicalCity(p, loc.region ?? "") === city)) {
+    return "avoided place";
+  }
+  if (ctx.homeKnown) {
+    if (ctx.distanceKm === undefined) return "distance unknown";
+    if (ctx.distanceKm > ctx.maxDistanceKm) return "beyond max distance";
+  }
+  return null;
+}
+
+/** Top age in years of a class audience; baby/toddler-only bands without ageMax count as 2. */
+function classTopAge(audience: FfEvent["audience"]): number | undefined {
+  const { ageMax } = agesInYears(audience);
+  if (ageMax !== undefined) return ageMax;
+  const bands = audience.ageBands ?? [];
+  if (bands.length > 0 && bands.every((b) => b === "baby" || b === "toddler")) return 2;
+  return undefined;
+}
+
 interface Scored {
   pick: RankPick;
   focus: boolean;
@@ -245,6 +283,10 @@ export function rankForHousehold(input: RankInput): RankResult {
   const oldest = memberAges.length > 0 ? Math.max(...memberAges) : undefined;
   const children = memberAges.filter((a) => a <= CHILD_MAX_AGE);
   const youngestChild = children.length > 0 ? Math.min(...children) : undefined;
+  const ahead = household.memberAgesAhead ?? memberAges;
+  const aheadChildren = ahead.filter((a) => a <= CHILD_MAX_AGE);
+  const youngestAhead = aheadChildren.length > 0 ? Math.min(...aheadChildren) : undefined;
+  const avoidPlaces = prefs.everydayAvoidPlaces ?? [];
   const haveHome = household.lat !== undefined && household.lon !== undefined;
 
   const skipped: RankResult["skipped"] = [];
@@ -275,10 +317,18 @@ export function rankForHousehold(input: RankInput): RankResult {
     const { lat, lon } = event.location;
     if (haveHome && lat !== undefined && lon !== undefined) {
       distanceKm = haversineKm(household.lat as number, household.lon as number, lat, lon);
-      if (distanceKm > prefs.maxDistanceKm) {
-        skip("beyond max distance");
-        continue;
-      }
+    } else {
+      distanceKm = household.distanceKmById?.[event.id];
+    }
+    const violation = everydayViolation(event, {
+      distanceKm,
+      maxDistanceKm: prefs.maxDistanceKm,
+      avoidPlaces,
+      homeKnown: haveHome,
+    });
+    if (violation) {
+      skip(violation);
+      continue;
     }
     if (prefs.avoidedCategories.includes(event.category)) {
       skip("avoided category");
@@ -300,6 +350,13 @@ export function rankForHousehold(input: RankInput): RankResult {
     if (oldest !== undefined && ageMin !== undefined && ageMin > oldest) {
       skip("too old-skewing for household");
       continue;
+    }
+    if (youngestAhead !== undefined && isClassOrLesson(event)) {
+      const top = classTopAge(event.audience);
+      if (top !== undefined && top < youngestAhead) {
+        skip("outgrown by term start");
+        continue;
+      }
     }
     if (youngestChild !== undefined && ageMax !== undefined && ageMax < youngestChild) {
       skip("too young-skewing for children");
@@ -349,7 +406,7 @@ export function rankForHousehold(input: RankInput): RankResult {
       );
     }
     // Age
-    const age = ageFit(event, memberAges);
+    const age = ageFit(event, ahead);
     if (memberAges.length > 0 && age >= 0.99 && children.length > 0) reasons.push("Suits everyone's ages, including the kids");
     else if (memberAges.length > 0 && age >= 0.99) reasons.push("Suits everyone's ages");
     // Day/time

@@ -322,7 +322,8 @@ test("failing event geocode counts a miss and keeps the event", async () => {
   assert.equal(stats.geocodeMisses, 1);
   assert.equal(stats.geocodeHits, 0);
   assert.equal(stats.newEvents, 1);
-  assert.equal(stats.published, 1);
+  assert.equal(stats.published, 0);
+  assert.equal(stats.skippedByReason["distance unknown"], 1);
 });
 
 async function publishedAt(dLat: number | null) {
@@ -344,10 +345,9 @@ test("published item carries driveMinutes and tripType from distance", async () 
 });
 
 test("item without distance publishes neither driveMinutes nor tripType", async () => {
+  // In-person events with unknown distance are skipped as "distance unknown", so nothing is published.
   const none = await publishedAt(null);
-  assert.equal(none.distanceKm, undefined);
-  assert.equal(none.driveMinutes, undefined);
-  assert.equal(none.tripType, undefined);
+  assert.equal(none, undefined);
 });
 
 const classCand = { ...candidate, title: "Saturday Pottery Course", category: "kids-activities", isClass: true, end: "2026-10-17T12:00:00-07:00" };

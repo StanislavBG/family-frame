@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EVENT_CATEGORIES, SAMPLE_EVENT, eventPreferencesSchema } from "../../shared/events";
 import type { EventCategory, FfEvent } from "../../shared/events";
 import type { PreferenceSummary } from "../../shared/events-preferences";
-import { rankForHousehold, type RankInput } from "./rank";
+import { everydayViolation, rankForHousehold, type RankInput } from "./rank";
 
 const now = new Date("2026-10-10T12:00:00-07:00");
 
@@ -38,7 +38,7 @@ function ev(daysAhead: number, over: Partial<FfEvent> = {}): FfEvent {
     allDay: false,
     occurrences: [],
   };
-  e.location = { ...e.location, lat: undefined, lon: undefined };
+  e.location = { ...e.location, lat: 45.6, lon: -122.6, online: false }; // ~11 km: within max distance, not close by distance
   e.cost = { ...e.cost, isFree: true, ticketRequired: false, registrationRequired: false };
   e.audience = { ...e.audience, ageBands: ["all-ages"], ageMin: undefined, ageMax: undefined };
   return { ...e, ...over };
@@ -377,4 +377,86 @@ test("a class that is also close to home uses class counters", () => {
   const r = rankForHousehold(withPlace([cls(3, "Closeone")]));
   assert.equal(r.picks[0].isClass, true);
   assert.equal(r.picks[0].closeToHome, true);
+});
+
+// Everyday rules: avoided places, unknown distance, ages ahead.
+const at = (e: FfEvent, city: string, region = "WA", extra: Partial<FfEvent["location"]> = {}): FfEvent => ({
+  ...e,
+  location: { ...e.location, city, region, ...extra },
+});
+
+test("everyday: avoided place skipped (Seattle), Bellevue kept; 'seattle, wa' matches 'Seattle'", () => {
+  const sea = at(ev(3), "Seattle");
+  const bel = at(ev(4, { category: "music-performance" }), "Bellevue");
+  const r = rankForHousehold(input([sea, bel], {}, { everydayAvoidPlaces: ["seattle, wa"] }));
+  assert.equal(reasonOf(r, sea), "avoided place");
+  assert.ok(r.picks.some((p) => p.event.id === bel.id));
+});
+
+test("everyday: in-person event with unknown distance is skipped", () => {
+  const e = ev(3);
+  e.location = { ...e.location, lat: undefined, lon: undefined };
+  const r = rankForHousehold(input([e]));
+  assert.equal(reasonOf(r, e), "distance unknown");
+});
+
+test("everyday: distanceKmById beyond max is skipped, within max kept", () => {
+  const a = ev(3);
+  a.location = { ...a.location, lat: undefined, lon: undefined };
+  const b = ev(4, { category: "music-performance" });
+  b.location = { ...b.location, lat: undefined, lon: undefined };
+  const base = input([a, b]);
+  const r = rankForHousehold({ ...base, household: { ...base.household, distanceKmById: { [a.id]: 100, [b.id]: 5 } } });
+  assert.equal(reasonOf(r, a), "beyond max distance");
+  assert.equal(r.picks.find((p) => p.event.id === b.id)?.distanceKm, 5);
+});
+
+test("everyday: household without coordinates keeps picks and still drops an avoided place", () => {
+  const ok = ev(3);
+  ok.location = { ...ok.location, lat: undefined, lon: undefined };
+  const sea = at(ev(4, { category: "music-performance" }), "Seattle");
+  const base = input([ok, sea], {}, { everydayAvoidPlaces: ["Seattle"] });
+  const r = rankForHousehold({ ...base, household: { ...base.household, lat: undefined, lon: undefined } });
+  assert.ok(r.picks.some((p) => p.event.id === ok.id));
+  assert.equal(reasonOf(r, sea), "avoided place");
+});
+
+const klass = (over: Partial<FfEvent["audience"]>): FfEvent => {
+  const e = ev(5, { title: "Toddler Tumbling Class" });
+  e.audience = { ...e.audience, ...over };
+  return e;
+};
+const withAhead = (events: FfEvent[], ahead?: number[]): RankInput => {
+  const base = input(events);
+  return { ...base, household: { ...base.household, memberAges: [40, 2, 45], memberAgesAhead: ahead } };
+};
+
+test("ages ahead: class ageMax 2 outgrown with memberAgesAhead [40,3,45], kept without it", () => {
+  const c = klass({ ageBands: ["toddler"], ageMin: 1, ageMax: 2 });
+  assert.equal(reasonOf(rankForHousehold(withAhead([c], [40, 3, 45])), c), "outgrown by term start");
+  assert.equal(rankForHousehold(withAhead([c])).picks.length, 1);
+});
+
+test("ages ahead: ageBands-only toddler class is outgrown", () => {
+  const c = klass({ ageBands: ["baby", "toddler"], ageMin: undefined, ageMax: undefined });
+  assert.equal(reasonOf(rankForHousehold(withAhead([c], [40, 3, 45])), c), "outgrown by term start");
+});
+
+test("ages ahead: months-stored ages are read through agesInYears", () => {
+  const c = klass({ ageBands: ["toddler"], ageMin: 18, ageMax: 24 }); // 1-2 years
+  assert.equal(reasonOf(rankForHousehold(withAhead([c], [40, 3, 45])), c), "outgrown by term start");
+  const fits = klass({ ageBands: ["toddler", "preschool"], ageMin: 24, ageMax: 48 }); // 2-4 years
+  assert.equal(rankForHousehold(withAhead([fits], [40, 3, 45])).picks.length, 1);
+});
+
+test("everydayViolation unit cases", () => {
+  const loc = (l: Partial<FfEvent["location"]>) => ({ location: { ...ev(1).location, ...l } });
+  const ctx = { maxDistanceKm: 16, avoidPlaces: ["Seattle"], homeKnown: true };
+  assert.equal(everydayViolation(loc({ city: "Seattle", region: "WA" }), { ...ctx, distanceKm: 3 }), "avoided place");
+  assert.equal(everydayViolation(loc({ city: "Seattle", online: true }), ctx), null);
+  assert.equal(everydayViolation(loc({ city: "Bothell" }), ctx), "distance unknown");
+  assert.equal(everydayViolation(loc({ city: "Bothell" }), { ...ctx, distanceKm: 20 }), "beyond max distance");
+  assert.equal(everydayViolation(loc({ city: "Bothell" }), { ...ctx, distanceKm: 10 }), null);
+  assert.equal(everydayViolation(loc({ city: "Bothell" }), { ...ctx, homeKnown: false, distanceKm: 99 }), null);
+  assert.equal(everydayViolation(loc({ city: "" }), { ...ctx, avoidPlaces: [""], distanceKm: 1 }), null);
 });
