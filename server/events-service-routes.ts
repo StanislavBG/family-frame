@@ -37,6 +37,14 @@ export function memberAgesFrom(people: Array<{ birthday?: string }> | undefined,
   return ages;
 }
 
+// Whole years as of todayIso + days (UTC), so a child about to cross a birthday is ranked by the age she will be.
+export function memberAgesAheadFrom(people: Array<{ birthday?: string }> | undefined, todayIso: string, days = 90): number[] {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(todayIso)) return [];
+  const base = Date.parse(`${todayIso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(base)) return [];
+  return memberAgesFrom(people, new Date(base + days * MS_PER_DAY).toISOString().slice(0, 10));
+}
+
 export function registerEventsServiceRoutes(app: Express, deps: Partial<EventsServiceRoutesDeps> = {}): void {
   const events = deps.events ?? eventsService;
   const profiles = deps.profiles ?? householdProfileService;
@@ -95,6 +103,7 @@ export function registerEventsServiceRoutes(app: Express, deps: Partial<EventsSe
       item.address = h.address;
       if (h.address.timezone) item.timezone = h.address.timezone;
       item.memberAges = memberAgesFrom(userData.people, today);
+      item.memberAgesAhead = memberAgesAheadFrom(userData.people, today);
       item.preferences = preferences;
       item.learned = aggregatePreferences(feedback, preferences, { now: nowDate() });
       item.lastPublishedAt = meta?.lastPublishedAt ?? null;

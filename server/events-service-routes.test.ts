@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Express } from "express";
-import { registerEventsServiceRoutes, memberAgesFrom } from "./events-service-routes";
+import { registerEventsServiceRoutes, memberAgesFrom, memberAgesAheadFrom } from "./events-service-routes";
 
 type Handler = (req: any, res: any, next?: any) => unknown;
 
@@ -89,6 +89,8 @@ test("list shape has ages but no birthdays or names", async () => {
   assert.equal(h.homeName, "Home");
   assert.equal(h.timezone, "Europe/Sofia");
   assert.deepEqual(h.memberAges, [5, 36]);
+  assert.ok(Array.isArray(h.memberAgesAhead) && h.memberAgesAhead.every((n: unknown) => typeof n === "number"));
+  assert.equal(h.memberAgesAhead.length, 2);
   assert.equal(h.consentVersion, 1);
   assert.equal(h.lastPublishedAt, null);
   const json = JSON.stringify(out.body);
@@ -130,4 +132,14 @@ test("runs validates body", async () => {
   const ok = await call(routes, key, { body: good });
   assert.equal(ok.status, 200);
   assert.deepEqual(calls[0], ["recordRun", "u1", good]);
+});
+
+test("memberAgesAheadFrom computes whole years 90 days ahead", () => {
+  const people = [{ birthday: "2024-01-15" }, { birthday: "bad" }, {}];
+  assert.deepEqual(memberAgesFrom(people, "2026-12-05"), [2]);
+  assert.deepEqual(memberAgesAheadFrom(people, "2026-12-05"), [3]);
+  assert.deepEqual(memberAgesAheadFrom(people, "2026-12-05", 0), [2]);
+  assert.deepEqual(memberAgesAheadFrom(people, "not-a-date"), []);
+  assert.deepEqual(memberAgesAheadFrom(people, "2026-13-45"), []);
+  assert.deepEqual(memberAgesAheadFrom(undefined, "2026-12-05"), []);
 });

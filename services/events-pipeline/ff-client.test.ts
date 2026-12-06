@@ -117,3 +117,14 @@ test("response validation failure throws and never returns bad data", async () =
   const bad = fakeFetch([json(200, { created: "many" })]);
   await assert.rejects(make(bad.impl).putRecommendations("h1", { runId: "r", recommendations: [{} as any] }), FfClientError);
 });
+
+test("listHouseholds parses items with and without memberAgesAhead", async () => {
+  const base = {
+    householdId: "h1", address: { line1: "1 Main", city: "Town", country: "US" }, memberAges: [2],
+    preferences: prefs, learned: {}, lastPublishedAt: null, consentVersion: 1,
+  };
+  const { impl } = fakeFetch([json(200, { households: [{ ...base, memberAgesAhead: [3] }, { ...base, householdId: "h2" }] })]);
+  const out = await make(impl).listHouseholds();
+  assert.deepEqual(out[0].memberAgesAhead, [3]);
+  assert.equal(out[1].memberAgesAhead, undefined);
+});

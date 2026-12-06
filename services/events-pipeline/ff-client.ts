@@ -24,6 +24,7 @@ const householdItemSchema = z
     address: householdAddressSchema,
     timezone: z.string().optional(),
     memberAges: z.array(z.number()),
+    memberAgesAhead: z.array(z.number()).optional(),
     preferences: eventPreferencesSchema,
     learned: looseObject,
     lastPublishedAt: z.string().nullable(),
