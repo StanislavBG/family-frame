@@ -443,6 +443,11 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
       const homeKnown = a.lat !== null && a.lon !== null;
       const avoidPlaces = a.state.preferences.everydayAvoidPlaces ?? [];
       let revokedEarly = false;
+      const persistFullHit = (e: FfEvent, g: EventGeocode): FfEvent => {
+        const updated: FfEvent = { ...e, location: { ...e.location, lat: g.lat, lon: g.lon } };
+        upsertEvent(db, updated, a.areaKey, storedNextCheckAt(db, e.id) ?? nextCheckAt(updated, now) ?? NEVER);
+        return updated;
+      };
       for (const r of [...a.state.recommendations]) {
         if ((r.response && r.response !== "new") || r.calendarLinked || r.withdrawn || tripIds.has(r.eventId)) continue;
         const ev = getEvent(db, r.eventId);
@@ -462,6 +467,7 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
                 console.error(`discover: stored event geocode failed: ${errMsg(err)}`);
               }
               eventGeo.set(ev.id, g);
+              if (g?.level === "full") persistFullHit(ev, g);
             }
             point = g ?? null;
           }
@@ -517,12 +523,10 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
             console.error(`discover: stored event geocode failed: ${errMsg(err)}`);
           }
           eventGeo.set(e.id, g);
-          if (g?.level === "full") {
-            const updated: FfEvent = { ...e, location: { ...e.location, lat: g.lat, lon: g.lon } };
-            upsertEvent(db, updated, a.areaKey, storedNextCheckAt(db, e.id) ?? nextCheckAt(updated, now) ?? NEVER);
-            events[i] = updated;
-            continue;
-          }
+        }
+        if (g?.level === "full") {
+          events[i] = persistFullHit(e, g);
+          continue;
         }
         if (g && a.lat !== null && a.lon !== null) {
           distanceKmById[e.id] = haversineKm({ lat: a.lat, lon: a.lon }, g);

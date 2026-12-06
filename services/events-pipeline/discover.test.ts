@@ -7,7 +7,7 @@ import type { FfClient, FfHousehold, FfState } from "./ff-client";
 import type { HaikuResult, HaikuRunner } from "./haiku";
 import { areaKey } from "./geo";
 import type { LinkStatus } from "./links";
-import { upsertEvent } from "./db";
+import { getEvent, upsertEvent } from "./db";
 import { normalizeCandidate } from "./normalize";
 
 const now = new Date("2026-10-10T12:00:00Z");
@@ -751,4 +751,19 @@ test("notSharing on withdraw purges the household; a throwing withdraw counts an
   const err = await withdrawCase({ withdraw: async () => { throw new Error("x"); } });
   assert.equal(err.stats.errors, 1);
   assert.equal(listRecommendationsForHousehold(err.db, "h1").length, 1);
+});
+
+test("a full geocode hit found during the withdraw check is stored on the event, geocoded once", async () => {
+  let venueCalls = 0;
+  const geo = { geocode: async (q: string) => {
+    if (q.includes("1 Main St")) return home;
+    if (q.includes("Gym Hall")) venueCalls += 1;
+    return { lat: home.lat + 0.05, lon: home.lon };
+  } };
+  const r = await withdrawCase({ over: { title: "Near Gym Class", venueName: "Gym Hall" }, prefs: { maxDistanceKm: 16 }, geo });
+  assert.equal(r.stats.withdrawnEveryday, 0);
+  const stored = getEvent(r.db, r.ev.id);
+  assert.equal(stored?.location.lat, home.lat + 0.05);
+  assert.equal(stored?.location.lon, home.lon);
+  assert.equal(venueCalls, 1);
 });
