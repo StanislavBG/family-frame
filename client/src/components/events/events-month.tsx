@@ -160,7 +160,9 @@ export function EventsMonth({
                   key={item.eventId}
                   className={cn(
                     "truncate rounded-md px-1.5 py-0.5 text-xs font-semibold",
-                    isSelected ? "bg-white/20 text-[#fffaf0]" : cn(SATCHEL_TONES.clay.bg, SATCHEL_TONES.clay.fg),
+                    isSelected
+                      ? "bg-white/20 text-[#fffaf0] dark:bg-background/15 dark:text-background"
+                      : cn(SATCHEL_TONES.clay.bg, SATCHEL_TONES.clay.fg),
                   )}
                   data-testid={`events-month-preview-${item.eventId}`}
                 >

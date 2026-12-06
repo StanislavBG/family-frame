@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SAMPLE_EVENT } from "@shared/events";
@@ -89,5 +91,33 @@ describe("EventsMonth", () => {
     expect(ten).toMatch(/^<button/);
     expect(ten).not.toContain("events-month-count");
     expect(ten).not.toContain("Alpha");
+  });
+});
+
+describe("EventsMonth dark-mode pairs", () => {
+  const src = readFileSync(fileURLToPath(new URL("./events-month.tsx", import.meta.url)), "utf8");
+  const literals = [...src.matchAll(/"([^"\n]*)"/g)].map((m) => m[1]);
+
+  it("pairs every literal light colour with a dark: token of the same kind", () => {
+    const colored = literals.filter((s) => /(^|\s)(bg-\[#|text-\[#|border-\[#|bg-white)/.test(s));
+    expect(colored.length).toBeGreaterThan(0);
+    for (const s of colored) {
+      const tokens = s.split(/\s+/);
+      for (const kind of ["bg", "text", "border"]) {
+        const light = tokens.some((t) => t.startsWith(`${kind}-[#`) || (kind === "bg" && t.startsWith("bg-white")));
+        if (light) expect(tokens.some((t) => t.startsWith(`dark:${kind}-`)), `${kind} in "${s}"`).toBe(true);
+      }
+    }
+  });
+
+  it("selected cell and its chips read dark text on the cream fill", () => {
+    const html = render({ selectedDate: "2026-12-10" });
+    const ten = cell(html, "2026-12-10");
+    const btnClass = ten.match(/^<button[^>]*class="([^"]*)"/)?.[1].split(" ") ?? [];
+    expect(btnClass).toContain("dark:text-background");
+    expect(btnClass).toContain("dark:bg-foreground");
+    const chip = ten.match(/<span class="([^"]*)" data-testid="events-month-preview-a"/)?.[1].split(" ") ?? [];
+    expect(chip).toContain("dark:text-background");
+    expect(chip).toContain("dark:bg-background/15");
   });
 });
