@@ -104,6 +104,7 @@ Signed-in session (Clerk headers), implemented in `server/apps/events.ts` over `
 | `POST .../feedback` | `signal`, optional `reason` (max 280) |
 | `PATCH .../plan` | `occurrenceStart`, `notes`, `people`, `visibility`, `visit` (at least one) |
 | `POST .../seen` | clears the unseen-change flag (204) |
+| `GET /api/map-tiles/:z/:x/:y.png` | OpenStreetMap tile proxy for the places map (`server/map-tiles.ts`); signed-in session; not under /api/events |
 
 ## 5. Service API (`/api/service/events/*`)
 
@@ -212,7 +213,7 @@ Overview layout:
 - Month (`events-month.tsx`): the month grid with previous and next month; tapping a day opens the Day view for that day.
 - Day view (`events-day-view.tsx`): previous and next day, then a week strip with previous and next week buttons. Each event is a card (`events-day-card.tsx`) with an Interested star, Sign up (when the event needs it) and Map (when it has a location).
 - Interested star (`events-interested-toggle.tsx`): one tap marks the event Interested. There is no un-interest here; once Interested or Going, the pressed star opens the event page, where the response can be changed.
-- Side rail (`events-side-rail.tsx`): a schematic places map (pins placed by venue on a plain box, with no map tiles and no home dot; each pin is a 44px touch target that opens the place in Google Maps), the top 3 places listed under it, an Open map view button that opens the larger Places dialog, Quick picks (`QUICK_PICKS`, each applies a filter preset) and Your week. The main column and the rail sit in one wrapping row, so on narrow screens the rail wraps under the main column.
+- Side rail (`events-side-rail.tsx`): a Leaflet places map (`events-places-map.tsx`) with OpenStreetMap tiles served through `GET /api/map-tiles/:z/:x/:y.png` (signed-in only, cached on the server, so no visitor IP reaches a third party; OpenStreetMap attribution shown). It has one pin per venue and no home marker; each pin opens the place in Google Maps. The top 3 places are listed under it, then an Open map view button that opens the larger Places dialog (the map stays in view while the place list scrolls), Quick picks (`QUICK_PICKS`, each applies a filter preset) and Your week. The main column and the rail sit in one wrapping row, so on narrow screens the rail wraps under the main column.
 - The event page (`EventHero`) has three columns from `lg`, with `EventActions` in the first, and scales the whole page to fit one wall screen with `useFitScale()` instead of scrolling. That rule ("Dashboard fits one wall screen": scale to fit, never drop sections) is owned by .claude/rules/people.md.
 
 Actions (`event-actions.tsx`):
