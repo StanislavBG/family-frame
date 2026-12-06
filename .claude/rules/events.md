@@ -27,4 +27,5 @@ paths:
 - Browse state uses `useSessionState` key `ff.events.browse.v1`, rebuilt with `parseBrowse`.
 - Shared pure logic stays in `shared/events-visit.ts`, `shared/events-profile.ts`, `shared/events-sources.ts`, `shared/events-proximity.ts` and `shared/events-activity.ts`.
 - Household profile and preferences are hints, not filters.
+- Hard everyday rules are the exception: `maxDistanceKm` and `everydayAvoidPlaces` filter events and classes (`everydayViolation` in `services/events-pipeline/rank.ts`); trip ideas (half-day, day-trip, weekend) are exempt and may go to avoided places.
 - Details: `docs/events.md`. Pipeline operation: `services/events-pipeline/README.md`.
