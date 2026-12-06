@@ -301,11 +301,6 @@ export const QUICK_PICKS: readonly { id: QuickPickId; name: string; hint: string
   { id: "little-ones", name: "Little ones", hint: "Topic: Baby & toddler", patch: { category: "baby-toddler" as EventCategory } },
 ];
 
-export function applyQuickPick(filters: EventFilters, id: string): EventFilters {
-  const p = QUICK_PICKS.find((q) => q.id === id);
-  return p ? { ...filters, ...p.patch } : filters;
-}
-
 const DATE_FMT = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 
 function dateParts(iso: string): { weekday: string; month: string; day: string } {
