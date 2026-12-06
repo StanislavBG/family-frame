@@ -100,4 +100,20 @@ describe("EventsDayView", () => {
     const later = render([], "2026-11-20", "2026-10-24");
     expect(later).toMatch(/aria-label="Previous week" aria-disabled="false"/);
   });
+
+  it("keeps the strip usable on a phone", () => {
+    const html = render([item("s1")], "2026-10-24", "2026-10-24");
+    const nav = html.match(/<nav class="([^"]*)"[^>]*data-testid="events-day-strip"/);
+    expect(nav?.[1]).toContain("minmax(2.75rem");
+    expect(nav?.[1]).toContain("overflow-x-auto");
+    const buttons = [...html.matchAll(/<button([^>]*data-testid="events-day-strip-\d{4}-\d\d-\d\d"[^>]*)>/g)];
+    expect(buttons).toHaveLength(7);
+    for (const [, attrs] of buttons) {
+      expect(attrs).toContain("min-w-11");
+      expect(attrs).toMatch(/aria-label="[^"]* events?"/);
+    }
+    expect(html).toContain('aria-label="Sat 24, 1 event"');
+    expect(html).toContain('aria-label="Mon 26, 0 events"');
+    expect(html).toMatch(/<span class="hidden sm:inline"> events?<\/span>/);
+  });
 });

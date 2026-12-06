@@ -72,6 +72,11 @@ export function EventsDayView({ items, trips, dateIso, todayIso, isDayShown, onD
     setAnchor(dateIso);
     setWeekOffset(0);
   }, [dateIso]);
+  const selectedRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const el = selectedRef.current;
+    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [dateIso]);
   const strip = useMemo(
     () => dayStrip(items, anchor, todayIso, weekOffset),
     [items, anchor, todayIso, weekOffset],
@@ -136,7 +141,7 @@ export function EventsDayView({ items, trips, dateIso, todayIso, isDayShown, onD
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
-        <nav className="grid min-w-0 flex-1 grid-cols-7 gap-1.5" aria-label="Week" data-testid="events-day-strip">
+        <nav className="grid min-w-0 flex-1 grid-cols-[repeat(7,minmax(2.75rem,1fr))] gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Week" data-testid="events-day-strip">
           {strip.map((day) => {
             const selected = day.iso === dateIso;
             return (
@@ -144,10 +149,12 @@ export function EventsDayView({ items, trips, dateIso, todayIso, isDayShown, onD
                 key={day.iso}
                 type="button"
                 className={cn(
-                  "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-2xl border px-1 py-1.5",
+                  "flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-2xl border px-1 py-1.5",
                   selected ? INK : SURFACE,
                   LINE,
                 )}
+                ref={selected ? selectedRef : undefined}
+                aria-label={`${weekdayShort(day.iso)} ${Number(day.iso.slice(8))}, ${day.count} ${day.count === 1 ? "event" : "events"}`}
                 aria-pressed={selected}
                 aria-current={selected ? "date" : undefined}
                 onClick={() => {
@@ -163,7 +170,10 @@ export function EventsDayView({ items, trips, dateIso, todayIso, isDayShown, onD
                     <span key={i} className={cn("h-1.5 w-1.5 rounded-full", selected ? "bg-current" : SATCHEL_TONES.clay.solid)} />
                   ))}
                 </span>
-                <span className="text-xs">{day.count} {day.count === 1 ? "event" : "events"}</span>
+                <span className="text-xs">
+                  {day.count}
+                  <span className="hidden sm:inline"> {day.count === 1 ? "event" : "events"}</span>
+                </span>
               </button>
             );
           })}
