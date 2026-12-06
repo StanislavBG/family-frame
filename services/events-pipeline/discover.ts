@@ -49,7 +49,7 @@ import {
   type Geocoder,
 } from "./geo";
 import { canonicalCity } from "../../shared/events-proximity";
-import type { HaikuRunner } from "./haiku";
+import { withRunId, type HaikuRunner } from "./haiku";
 import { hasOfficialSource } from "../../shared/events-sources";
 import { createLinkChecker, type LinkResult, type LinkStats } from "./links";
 
@@ -170,7 +170,8 @@ function parseFeedback(raw: unknown[]): FeedbackEntry[] {
 }
 
 export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats> {
-  const { db, ff, runner, geocoder, now, runId, dryRun = false, onlyHouseholdId, limits = {}, clock = () => performance.now() } = opts;
+  const { db, ff, geocoder, now, runId, dryRun = false, onlyHouseholdId, limits = {}, clock = () => performance.now() } = opts;
+  const runner = withRunId(opts.runner, runId);
   let lazyLinks: Pick<LinkChecker, "check" | "stats"> | undefined = opts.links;
   const links = (): Pick<LinkChecker, "check" | "stats"> => (lazyLinks ??= createLinkChecker());
   const stats: DiscoverStats = {

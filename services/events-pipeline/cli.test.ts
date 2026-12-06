@@ -8,6 +8,7 @@ import { openEventsDb, startRun, finishRun } from "./db";
 import type { FfClient } from "./ff-client";
 import type { Notice } from "./notify";
 import type { WatchResult } from "./watch";
+import { withRunId } from "./haiku";
 
 test("parseArgs reads modes and flags with defaults", () => {
   assert.deepEqual(parseArgs(["discover"]), { mode: "discover", dryRun: false, householdId: undefined, maxSessions: 45 });
@@ -482,4 +483,39 @@ test("all hands runDispatch a stop time at start + ALL_REFRESH_STOP_MS; refresh 
       assert.equal(seen[0].stopAtMs, undefined);
     }
   }
+});
+
+test("each phase's runner is built with that phase's run id (caller.runId)", async () => {
+  const h = harness(WATCH_ENV);
+  const built: (string | undefined)[] = [];
+  h.deps.makeRunner = (o) => {
+    built.push(o.runId);
+    return { run: async () => ({ ok: false, reason: "failed", detail: "x" }), usage: () => ({ sessions: 0, ok: 0, refused: 0, failures: {}, costUsd: 0, totalMs: 0 }) as never };
+  };
+  let refreshRunId: string | undefined;
+  h.deps.runDispatch = async (opts) => {
+    refreshRunId = opts.runId;
+    return { due: 0 } as never;
+  };
+  assert.equal(await main(["all"], h.deps), 0);
+  assert.equal(built.length, 3);
+  assert.ok(built.every((id) => typeof id === "string" && id.length > 0));
+  assert.equal(new Set(built).size, 3);
+  const db = openEventsDb(h.deps.env!.EVENTS_DB_PATH!);
+  const ids = (kind: string) => (db.prepare("SELECT id FROM runs WHERE kind = ?").all(kind) as { id: string }[]).map((r) => r.id);
+  const discoverIds = ids("discover");
+  const refreshIds = ids("refresh");
+  db.close();
+  assert.deepEqual(discoverIds, [built[0]]);
+  assert.equal(refreshRunId, built[1]);
+  assert.deepEqual(refreshIds, [built[1]]);
+});
+
+test("withRunId labels every Task with the run id and keeps usage()", async () => {
+  const seen: (string | undefined)[] = [];
+  const inner = { run: async (i: { runId?: string }) => (seen.push(i.runId), { ok: false as const, reason: "failed" as const, detail: "x" }), usage: () => "u" };
+  const wrapped = withRunId(inner as never, "watch-p-h1") as typeof inner;
+  await wrapped.run({ step: "discover", prompt: "", jsonSchema: {} } as never);
+  assert.deepEqual(seen, ["watch-p-h1"]);
+  assert.equal(wrapped.usage(), "u");
 });

@@ -218,7 +218,7 @@ export interface CliDeps {
   loadEnvFile?: (path: string) => void;
   openDb?: (path: string) => EventsDb;
   makeFf?: (cfg: CliConfig) => FfClient;
-  makeRunner?: (opts: { pipeline: "events"; maxSessions: number; cwd: string }) => HaikuRunner & { usage?(): HaikuUsage };
+  makeRunner?: (opts: { pipeline: "events"; maxSessions: number; cwd: string; runId?: string }) => HaikuRunner & { usage?(): HaikuUsage };
   makeGeocoder?: (db: EventsDb, userAgent: string) => Geocoder;
   runWatch?: typeof runWatch;
   runDispatch?: typeof runDispatch;
@@ -324,7 +324,8 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
     db = open(cfg.dbPath);
     const ff = (deps.makeFf ?? ((c) => createFfClient({ baseUrl: c.baseUrl, token: c.token })))(cfg);
     const openDbNow = db;
-    const buildRunner = () => (deps.makeRunner ?? ((o) => createHaikuRunner(o)))({ pipeline: "events", maxSessions: args.maxSessions, cwd: scratch });
+    const buildRunner = (runId?: string) =>
+      (deps.makeRunner ?? ((o) => createHaikuRunner(o)))({ pipeline: "events", maxSessions: args.maxSessions, cwd: scratch, ...(runId ? { runId } : {}) });
     const buildGeocoder = () => (deps.makeGeocoder ?? ((d, ua) => createGeocoder({ db: d, userAgent: ua })))(openDbNow, cfg.nominatimUserAgent);
 
     if (args.mode === "watch") {
@@ -378,9 +379,13 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
 
     const wantsDiscover = args.mode === "discover" || args.mode === "all";
     const wantsRefresh = args.mode === "refresh" || args.mode === "all";
-    const discoverRunner = wantsDiscover ? buildRunner() : undefined;
-    const refreshRunner = wantsRefresh ? buildRunner() : undefined;
-    const tripsRunner = args.mode === "all" ? buildRunner() : undefined;
+    // Each phase's id exists before its runner so every Task carries caller.runId.
+    const discoverRunId = randomUUID();
+    const refreshRunId = randomUUID();
+    const tripsRunId = randomUUID();
+    const discoverRunner = wantsDiscover ? buildRunner(discoverRunId) : undefined;
+    const refreshRunner = wantsRefresh ? buildRunner(refreshRunId) : undefined;
+    const tripsRunner = args.mode === "all" ? buildRunner(tripsRunId) : undefined;
     const geocoder = buildGeocoder();
     const stats: { mode: Mode; dryRun: boolean; discover?: DiscoverStats; refresh?: DispatchStats | { due: number }; haiku?: HaikuUsage; ms?: number; pruned?: PruneCounts; trips?: TripRunStats } = {
       mode: args.mode,
@@ -389,7 +394,6 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
 
     const usages: HaikuUsage[] = [];
     if (discoverRunner) {
-      const discoverRunId = randomUUID();
       stats.discover = await runDiscover({
         db,
         ff,
@@ -411,7 +415,7 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
       if (args.dryRun) {
         stats.refresh = { due: listDueForRecheck(db, now().toISOString(), args.maxSessions).length };
       } else {
-        const runId = startRun(db, "refresh", now().toISOString());
+        const runId = startRun(db, "refresh", now().toISOString(), refreshRunId);
         try {
           stats.refresh = await (deps.runDispatch ?? runDispatch)({
             db,
@@ -433,7 +437,7 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
     }
     if (tripsRunner) {
       try {
-        stats.trips = await runTrips({ db, ff, runner: tripsRunner, now: now(), runId: randomUUID(), dryRun: args.dryRun, onlyHouseholdId: args.householdId });
+        stats.trips = await runTrips({ db, ff, runner: tripsRunner, now: now(), runId: tripsRunId, dryRun: args.dryRun, onlyHouseholdId: args.householdId });
       } catch (e) {
         // A trip failure is reported in the notice; it never changes the exit code.
         err(`events-pipeline trips failed: ${e instanceof Error ? e.message : String(e)}`);

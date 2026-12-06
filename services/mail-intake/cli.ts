@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ export interface CliDeps {
   readFile?: (path: string) => string;
   out?: (line: string) => void;
   err?: (line: string) => void;
-  makeRunner?: (opts: { pipeline: "inbox"; maxSessions: number; cwd: string }) => HaikuRunner;
+  makeRunner?: (opts: { pipeline: "inbox"; maxSessions: number; cwd: string; runId: string }) => HaikuRunner;
 }
 
 const REQUIRED = [
@@ -120,7 +121,7 @@ async function runCommand(deps: CliDeps, out: (s: string) => void, err: (s: stri
       base: cfg.inboxAddress,
       log: err,
       organize: scratch
-        ? { runner: (deps.makeRunner ?? ((o) => createHaikuRunner(o)))({ pipeline: "inbox", maxSessions: 1, cwd: scratch }) }
+        ? { runner: (deps.makeRunner ?? ((o) => createHaikuRunner(o)))({ pipeline: "inbox", maxSessions: 1, cwd: scratch, runId: randomUUID() }) }
         : undefined,
     });
     out(JSON.stringify(summary));

@@ -56,6 +56,8 @@ export interface HaikuRunInput {
   prompt: string;
   jsonSchema: unknown;
   tools?: string[];
+  /** Overrides the runner's caller.runId for this Task (e.g. one runner shared across watch households). */
+  runId?: string;
 }
 
 export interface HaikuRunnerOptions {
@@ -75,6 +77,11 @@ export interface HaikuRunnerOptions {
 
 export interface HaikuRunner {
   run(input: HaikuRunInput): Promise<HaikuResult>;
+}
+
+/** Labels every Task the runner sends with `runId` as caller.runId; keeps the runner's other methods (usage). */
+export function withRunId<R extends HaikuRunner>(runner: R, runId: string): R {
+  return Object.assign(Object.create(runner) as R, { run: (input: HaikuRunInput) => runner.run({ ...input, runId }) });
 }
 
 export interface HaikuUsage {
@@ -313,7 +320,8 @@ export function createHaikuRunner(opts: HaikuRunnerOptions): MeteredHaikuRunner 
     };
 
     const prompt = input.prompt + schemaBlock(input.jsonSchema);
-    const caller = { pipeline: opts.pipeline, step: input.step, ...(opts.runId ? { runId: opts.runId } : {}), attempt: 0 };
+    const callerRunId = input.runId ?? opts.runId;
+    const caller = { pipeline: opts.pipeline, step: input.step, ...(callerRunId ? { runId: callerRunId } : {}), attempt: 0 };
     const body = {
       cwd: REPO_ROOT,
       agent: SM_AGENT,
