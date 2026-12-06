@@ -10,8 +10,8 @@ import {
   kindCounts,
   matchesSearch,
   responseCounts,
-  applyQuickPick,
   whenHint,
+  QUICK_PICKS,
   matchesFilters,
   parseBrowse,
   topicOptions,
@@ -245,12 +245,12 @@ describe("browse model v2", () => {
     const counts = responseCounts(items, { ...DEFAULT_FILTERS, response: "going", search: "story" }, ctx);
     expect(counts).toEqual({ active: 2, new: 1, interested: 0, going: 1, hidden: 1 });
   });
-  it("applyQuickPick merges patches; unknown id is a no-op", () => {
-    expect(applyQuickPick(DEFAULT_FILTERS, "free-weekend")).toMatchObject({ when: "this-weekend", cost: "free" });
-    expect(applyQuickPick(DEFAULT_FILTERS, "close-today")).toMatchObject({ when: "today", distance: "close" });
-    expect(applyQuickPick(DEFAULT_FILTERS, "classes")).toMatchObject({ kind: "classes" });
-    expect(applyQuickPick(DEFAULT_FILTERS, "little-ones")).toMatchObject({ category: "baby-toddler" });
-    expect(applyQuickPick(DEFAULT_FILTERS, "nope")).toBe(DEFAULT_FILTERS);
+  it("QUICK_PICKS patches set the documented filters", () => {
+    const patch = (id: string) => QUICK_PICKS.find((q) => q.id === id)?.patch;
+    expect(patch("free-weekend")).toEqual({ when: "this-weekend", cost: "free" });
+    expect(patch("close-today")).toEqual({ when: "today", distance: "close" });
+    expect(patch("classes")).toEqual({ kind: "classes" });
+    expect(patch("little-ones")).toEqual({ category: "baby-toddler" });
   });
   it("whenHint covers every case", () => {
     expect(whenHint("today", SAT, null)).toBe("Sat, Dec 5");

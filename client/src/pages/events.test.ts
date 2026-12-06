@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { queryKeys } from "@/lib/api";
+import { toISODateString } from "@/lib/format";
 import { SAMPLE_EVENT } from "@shared/events";
 import { DEFAULT_BROWSE, DEFAULT_FILTERS, type EventsBrowse } from "@/lib/events-filters";
 
@@ -316,7 +317,7 @@ describe("Events page day route", () => {
     stored.value = { ...DEFAULT_BROWSE, view: "agenda" } satisfies EventsBrowse;
     expect(render(two, { items: [item] })).toContain(`href="/day/${soon}"`);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toISODateString(new Date()); // local date, as useToday() uses
     const todayItem = { ...(item as object), eventId: "g2", event: { ...SAMPLE_EVENT, tags: [], schedule: { timezone: "UTC", allDay: true, occurrences: [], start: today } } } as never;
     expect(render(two, { items: [todayItem] })).toContain("Today · ");
   });
