@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openEventsDb } from "./db";
-import { areaKey, canonicalAreaKeyFromLegacy, createGeocoder, estimateDriveMinutes, geocodeHousehold, haversineKm, TRIP_DRIVE_LIMITS, tripTypeFor } from "./geo";
+import { areaKey, canonicalAreaKeyFromLegacy, createGeocoder, estimateDriveMinutes, geocodeEventLocation, geocodeHousehold, haversineKm, TRIP_DRIVE_LIMITS, tripTypeFor } from "./geo";
 
 type Handler = (url: string) => unknown[] | Error;
 
@@ -111,7 +111,7 @@ test("estimateDriveMinutes adds overhead and road factor; bad input is 0", () =>
 });
 
 test("tripTypeFor classifies drive minutes", () => {
-  assert.deepEqual(TRIP_DRIVE_LIMITS, { local: 45, dayTrip: 90, weekend: 150 });
+  assert.deepEqual(TRIP_DRIVE_LIMITS, { local: 45, halfDay: 45, dayTrip: 90, weekend: 150 });
   assert.equal(tripTypeFor(estimateDriveMinutes(20)), "local");
   assert.equal(tripTypeFor(44), "local");
   assert.equal(tripTypeFor(estimateDriveMinutes(30)), "day-trip");
@@ -121,4 +121,63 @@ test("tripTypeFor classifies drive minutes", () => {
   assert.equal(tripTypeFor(estimateDriveMinutes(120)), "weekend");
   assert.equal(tripTypeFor(150), null);
   assert.equal(tripTypeFor(estimateDriveMinutes(200)), null);
+});
+
+function scripted(answers: Record<string, { lat: number; lon: number } | null | Error>) {
+  const calls: string[] = [];
+  return {
+    calls,
+    async geocode(q: string) {
+      calls.push(q);
+      const a = answers[q];
+      if (a instanceof Error) throw a;
+      return a ?? null;
+    },
+  };
+}
+const P = { lat: 47.75, lon: -122.16 };
+const loc = { venueName: "Library", address: "1 Main St", city: "Woodinville", region: "WA", country: "US" };
+const FULL = "Library, 1 Main St, Woodinville, WA, US";
+const ADDR = "1 Main St, Woodinville, WA, US";
+const CITY = "Woodinville, WA, US";
+
+test("geocodeEventLocation: full hit", async () => {
+  const g = scripted({ [FULL]: P });
+  assert.deepEqual(await geocodeEventLocation(g, loc), { ...P, level: "full" });
+  assert.deepEqual(g.calls, [FULL]);
+});
+
+test("geocodeEventLocation: falls back to city", async () => {
+  const g = scripted({ [CITY]: P });
+  assert.deepEqual(await geocodeEventLocation(g, loc), { ...P, level: "city" });
+  assert.deepEqual(g.calls, [FULL, ADDR, CITY]);
+});
+
+test("geocodeEventLocation: all miss returns null", async () => {
+  const g = scripted({});
+  assert.equal(await geocodeEventLocation(g, loc), null);
+  assert.equal(g.calls.length, 3);
+});
+
+test("geocodeEventLocation: online skips the geocoder", async () => {
+  const g = scripted({ [FULL]: P });
+  assert.equal(await geocodeEventLocation(g, { ...loc, online: true }), null);
+  assert.equal(g.calls.length, 0);
+});
+
+test("geocodeEventLocation: error on first step moves on", async () => {
+  const g = scripted({ [FULL]: new Error("boom"), [CITY]: P });
+  assert.deepEqual(await geocodeEventLocation(g, loc), { ...P, level: "city" });
+});
+
+test("geocodeEventLocation: city-only calls once at level city", async () => {
+  const g = scripted({ [CITY]: P });
+  assert.deepEqual(await geocodeEventLocation(g, { city: "Woodinville", region: "WA", country: "US" }), { ...P, level: "city" });
+  assert.deepEqual(g.calls, [CITY]);
+});
+
+test("geocodeEventLocation: address without venue is level address", async () => {
+  const g = scripted({ [ADDR]: P });
+  assert.deepEqual(await geocodeEventLocation(g, { address: "1 Main St", city: "Woodinville", region: "WA", country: "US" }), { ...P, level: "address" });
+  assert.deepEqual(g.calls, [ADDR]);
 });

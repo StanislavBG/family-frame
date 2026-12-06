@@ -107,6 +107,59 @@ export async function geocodeHousehold(
   return null;
 }
 
+export type EventGeocodeLevel = "full" | "address" | "city";
+
+export interface EventGeocode extends LatLon {
+  level: EventGeocodeLevel;
+}
+
+export interface EventLocationInput {
+  venueName?: string;
+  address?: string;
+  city: string;
+  region?: string;
+  country: string;
+  online?: boolean;
+}
+
+/**
+ * Geocode an event's (public) location with a ladder: venue+address+city+region+country,
+ * then address+city+region+country, then city+region+country. Returns the first hit and a level
+ * describing the hit query's content (venue = 'full', address only = 'address', neither = 'city').
+ * Duplicate queries are skipped; a thrown error on one step moves on to the next.
+ * Online events return null without calling the geocoder. Never pass a household address here.
+ *
+ * null can mean an outage as well as no match: createGeocoder returns null on errors and caches
+ * only hits. Callers must not treat null as proof of anything (e.g. that the place is far or unknown).
+ */
+export async function geocodeEventLocation(
+  geocoder: Pick<Geocoder, "geocode">,
+  loc: EventLocationInput,
+): Promise<EventGeocode | null> {
+  if (loc.online) return null;
+  const venue = loc.venueName?.trim();
+  const address = loc.address?.trim();
+  const steps: Array<[string | undefined, string | undefined]> = [
+    [venue, address],
+    [undefined, address],
+    [undefined, undefined],
+  ];
+  const tried = new Set<string>();
+  for (const [v, a] of steps) {
+    const query = joinParts([v, a, loc.city, loc.region, loc.country]);
+    if (!query || tried.has(query)) continue;
+    tried.add(query);
+    const level: EventGeocodeLevel = v ? "full" : a ? "address" : "city";
+    try {
+      const hit = await geocoder.geocode(query);
+      if (hit) return { lat: hit.lat, lon: hit.lon, level };
+    } catch {
+      // try the next, simpler query
+    }
+  }
+  return null;
+}
+
 /** Great-circle distance in kilometres. */
 export function haversineKm(a: LatLon, b: LatLon): number {
   const R = 6371.0088;
@@ -118,7 +171,7 @@ export function haversineKm(a: LatLon, b: LatLon): number {
 }
 
 /** Drive-time cutoffs in minutes for the trip types. */
-export const TRIP_DRIVE_LIMITS = { local: 45, dayTrip: 90, weekend: 150 } as const;
+export const TRIP_DRIVE_LIMITS = { local: 45, halfDay: 45, dayTrip: 90, weekend: 150 } as const;
 
 /** Rough drive minutes from straight-line km: 10 min overhead, 1.25 road factor, 65 km/h average. No routing service. */
 export function estimateDriveMinutes(km: number): number {
