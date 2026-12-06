@@ -1,7 +1,7 @@
 import { Link } from "wouter";
 import { LINE, MUTED, SERIF, SURFACE, ToneChip } from "@/components/person/satchel";
 import { InterestedToggle } from "@/components/events/events-interested-toggle";
-import { CATEGORY_META, dateKeyInZone, formatCost, formatWhere, type EventItem } from "@/lib/events";
+import { agendaSlot, CATEGORY_META, dateKeyInZone, formatCost, formatWhere, type EventItem } from "@/lib/events";
 import { cn } from "@/lib/utils";
 
 export type AgendaGroup = { date: string; label: string; items: EventItem[] };
@@ -17,12 +17,10 @@ function clockInZone(iso: string, tz: string): string {
 /** Time range on the group's day (the matching occurrence when there is one), or "All day". */
 export function agendaTime(item: EventItem, date: string): string {
   const { schedule } = item.event;
-  if (schedule.allDay) return "All day";
+  const slot = agendaSlot(schedule, date);
+  if (!slot) return "All day";
   const tz = schedule.timezone;
-  const occ = schedule.occurrences.find((o) => dateKeyInZone(o.start, tz) === date);
-  const start = occ?.start ?? schedule.start;
-  const end = occ ? occ.end : schedule.end;
-  if (dateKeyInZone(start, tz) !== date) return "All day";
+  const { start, end } = slot;
   const from = clockInZone(start, tz);
   return end && dateKeyInZone(end, tz) === date ? `${from} – ${clockInZone(end, tz)}` : from;
 }

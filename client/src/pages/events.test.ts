@@ -16,7 +16,7 @@ vi.mock("@/hooks/use-session-state", () => ({
 // Vitest's esbuild transform uses the classic JSX runtime, which needs a global React.
 (globalThis as { React?: typeof React }).React = React;
 vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
-const { default: EventsPage, splitClasses, applyFilterPatch } = await import("./events");
+const { default: EventsPage, splitClasses, applyFilterPatch, agendaDayLabel } = await import("./events");
 
 // A withdrawn item keeps the page on the Overview without needing a full event fixture.
 const withdrawn = { eventId: "e1", withdrawn: true, response: "going", rec: {}, event: { category: "parks-outdoors" } };
@@ -295,6 +295,17 @@ describe("Events page day route", () => {
     } as never;
     stored.value = { ...DEFAULT_BROWSE, view: "agenda" } satisfies EventsBrowse;
     expect(render(two, { items: [item] })).toContain(`href="/day/${soon}"`);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const todayItem = { ...(item as object), eventId: "g2", event: { ...SAMPLE_EVENT, tags: [], schedule: { timezone: "UTC", allDay: true, occurrences: [], start: today } } } as never;
+    expect(render(two, { items: [todayItem] })).toContain("Today · ");
+  });
+});
+
+describe("agendaDayLabel", () => {
+  it("prefixes today and uses the short form otherwise", () => {
+    expect(agendaDayLabel("2026-12-05", "2026-12-05")).toBe("Today · Sat, Dec 5");
+    expect(agendaDayLabel("2026-12-06", "2026-12-05")).toBe("Sun, Dec 6");
   });
 });
 

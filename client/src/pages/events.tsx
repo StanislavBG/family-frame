@@ -176,14 +176,15 @@ function nextDay(iso: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-function dayHeading(date: string, today: string): string {
+/** Agenda day heading: "Today · Sat, Dec 5" for today, else "Sun, Dec 6". */
+export function agendaDayLabel(date: string, today: string): string {
   const [y, m, d] = date.split("-").map(Number);
-  const label = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
+  const label = new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    month: "short",
     day: "numeric",
     timeZone: "UTC",
-  });
+  }).format(new Date(Date.UTC(y, m - 1, d)));
   return date === today ? `Today · ${label}` : label;
 }
 
@@ -283,7 +284,7 @@ function Overview({ day }: { day?: string }) {
     () =>
       agendaGroups(calendarItems, today, dayOk).map((g) => ({
         ...g,
-        label: dayHeading(g.date, today),
+        label: agendaDayLabel(g.date, today),
       })),
     [calendarItems, today, dayOk],
   );

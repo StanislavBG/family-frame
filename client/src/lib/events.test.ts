@@ -11,31 +11,14 @@ const sched = (over: Partial<Sched>): Sched => ({
   occurrences: [],
   ...over,
 });
-const item = (id: string, start: string, over: Partial<Sched> = {}) => ({
+const item = (id: string, start: string, over: Partial<Sched> = {}, title = id) => ({
   id,
-  event: { schedule: sched({ start, ...over }) },
+  event: { title, schedule: sched({ start, ...over }) },
 });
 
 describe("groupForAgenda", () => {
   const today = "2026-10-10";
-  it("puts day 13 in next14 and day 14 in later", () => {
-    const g = groupForAgenda(
-      [item("d14", "2026-10-24T12:00:00Z"), item("d13", "2026-10-23T12:00:00Z"), item("d0", "2026-10-10T12:00:00Z")],
-      today,
-    );
-    expect(g.next14.map((d) => d.date)).toEqual(["2026-10-10", "2026-10-23"]);
-    expect(g.later.map((i) => i.id)).toEqual(["d14"]);
-  });
-
-  it("groups same-day items and drops past events", () => {
-    const g = groupForAgenda(
-      [item("a", "2026-10-12T09:00:00Z"), item("b", "2026-10-12T15:00:00Z"), item("old", "2026-10-01T09:00:00Z")],
-      today,
-    );
-    expect(g.next14).toHaveLength(1);
-    expect(g.next14[0].items.map((i) => i.id)).toEqual(["a", "b"]);
-    expect(g.later).toEqual([]);
-  });
+  const days = (g: { date: string; items: { id: string }[] }[]) => g.map((d) => [d.date, d.items.map((i) => i.id)]);
 
   it("uses the first upcoming occurrence and keeps running events on today", () => {
     const multi = item("m", "2026-10-01T10:00:00Z", {
@@ -43,8 +26,8 @@ describe("groupForAgenda", () => {
     });
     const running = item("r", "2026-10-08T10:00:00Z", { end: "2026-10-12T10:00:00Z" });
     const g = groupForAgenda([multi, running], today);
-    expect(g.next14.map((d) => d.date)).toEqual(["2026-10-10"]);
-    expect(g.later.map((i) => i.id)).toEqual(["m"]);
+    expect(g.dates.get(multi)).toBe("2026-10-30");
+    expect(g.dates.get(running)).toBe(today);
   });
 
   it("places items on their first allowed day and drops them when none", () => {
@@ -54,10 +37,8 @@ describe("groupForAgenda", () => {
       occurrences: [{ start: "2026-10-12T10:00:00Z" }, { start: "2026-10-17T10:00:00Z" }],
     });
     const onlyMon = item("onlyMon", "2026-10-12T10:00:00Z");
-    const g = groupForAgenda([mon, onlyMon], today, sat);
-    expect(g.next14.map((d) => [d.date, d.items.map((i) => i.id)])).toEqual([["2026-10-17", ["mon"]]]);
-    expect(g.dates.get(mon)).toBe("2026-10-17");
-    expect(g.later).toEqual([]);
+    expect(days(agendaGroups([mon, onlyMon], today, sat))).toEqual([["2026-10-17", ["mon"]]]);
+    expect(groupForAgenda([mon, onlyMon], today, sat).dates.has(onlyMon)).toBe(false);
   });
 
   it("walks an ongoing window to its first allowed day, at most 14 days", () => {
@@ -65,16 +46,15 @@ describe("groupForAgenda", () => {
     const running = item("r", "2026-10-08T10:00:00Z", { end: "2026-10-30T10:00:00Z" });
     const short = item("s", "2026-10-08T10:00:00Z", { end: "2026-10-12T10:00:00Z" });
     const far = item("f", "2026-10-08T10:00:00Z", { end: "2026-12-30T10:00:00Z" });
-    const g = groupForAgenda([running, short, far], "2026-10-12", sat);
-    expect(g.next14.map((d) => [d.date, d.items.map((i) => i.id)])).toEqual([["2026-10-17", ["r", "f"]]]);
+    expect(days(agendaGroups([running, short, far], "2026-10-12", sat))).toEqual([["2026-10-17", ["f", "r"]]]);
     const never = (): boolean => false;
-    expect(groupForAgenda([far], "2026-10-12", never).next14).toEqual([]);
+    expect(agendaGroups([far], "2026-10-12", never)).toEqual([]);
   });
 
   it("uses the event timezone for the day", () => {
-    // 2026-10-23T20:00Z is already Oct 24 in Auckland (day 14).
+    // 2026-10-23T20:00Z is already Oct 24 in Auckland.
     const g = groupForAgenda([item("nz", "2026-10-23T20:00:00Z", { timezone: "Pacific/Auckland" })], today);
-    expect(g.later.map((i) => i.id)).toEqual(["nz"]);
+    expect([...g.dates.values()]).toEqual(["2026-10-24"]);
   });
 });
 
@@ -173,6 +153,20 @@ describe("agendaGroups", () => {
   it("puts an ongoing window under today", () => {
     const g = agendaGroups([item("run", "2026-10-01T10:00:00Z", { end: "2026-10-20T10:00:00Z" })], today);
     expect(g.map((x) => x.date)).toEqual([today]);
+  });
+  it("orders a day all-day first, then by start time in the event timezone, ties by title", () => {
+    const g = agendaGroups(
+      [
+        item("late", "2026-10-10T18:00:00Z"),
+        item("early", "2026-10-10T08:00:00Z"),
+        item("mid", "2026-10-10T19:00:00+02:00"), // 17:00 UTC
+        item("zed", "2026-10-10T12:00:00Z", {}, "Zed"),
+        item("abe", "2026-10-10T12:00:00Z", {}, "Abe"),
+        item("allday", "2026-10-10", { allDay: true }),
+      ],
+      today,
+    );
+    expect(g[0].items.map((i) => i.id)).toEqual(["allday", "early", "abe", "zed", "mid", "late"]);
   });
 });
 

@@ -288,17 +288,15 @@ function startDates(item: { event: { schedule: ScheduleLike } }): string[] {
 }
 
 /**
- * Next 14 days = today (offset 0) through offset 13, grouped per day; anything
- * from offset 14 on goes to `later`. An event's day is its first occurrence on
- * or after today; events already past (all occurrences and the end) are dropped.
+ * The single day each item sits under: its first start on or after today (and
+ * allowed, when a filter is given); an ongoing window falls on today or its first
+ * allowed day. Items entirely in the past get no date.
  */
 export function groupForAgenda<T extends { event: { schedule: ScheduleLike } }>(
   items: T[],
   todayIso: string,
   allowed?: (date: string) => boolean,
-): { next14: { date: string; items: T[] }[]; later: T[]; dates: Map<T, string> } {
-  const today = dayNumber(todayIso);
-  const dated: { date: string; item: T }[] = [];
+): { dates: Map<T, string> } {
   const dates = new Map<T, string>();
   for (const item of items) {
     const { schedule } = item.event;
@@ -323,32 +321,50 @@ export function groupForAgenda<T extends { event: { schedule: ScheduleLike } }>(
         }
       }
     }
-    if (date) {
-      dated.push({ date, item });
-      dates.set(item, date);
-    }
+    if (date) dates.set(item, date);
   }
-  dated.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return { dates };
+}
 
-  const next14: { date: string; items: T[] }[] = [];
-  const later: T[] = [];
-  for (const { date, item } of dated) {
-    if (dayNumber(date) - today < 14) {
-      const last = next14[next14.length - 1];
-      if (last && last.date === date) last.items.push(item);
-      else next14.push({ date, items: [item] });
-    } else {
-      later.push(item);
-    }
-  }
-  return { next14, later, dates };
+/**
+ * The start/end an agenda row shows on `date`: the occurrence starting that day,
+ * else the schedule's own. Null means the row reads "All day" (allDay, or the
+ * start falls on another day).
+ */
+export function agendaSlot(
+  schedule: ScheduleLike,
+  date: string,
+): { start: string; end: string | undefined } | null {
+  if (schedule.allDay) return null;
+  const tz = schedule.timezone;
+  const occ = schedule.occurrences.find((o) => dateKeyInZone(o.start, tz) === date);
+  const start = occ?.start ?? schedule.start;
+  const end = occ ? occ.end : schedule.end;
+  if (dateKeyInZone(start, tz) !== date) return null;
+  return { start, end };
+}
+
+/** Sort key within a day: -1 for all-day, else minutes since midnight in the event timezone. */
+export function agendaSortKey(schedule: ScheduleLike, date: string): number {
+  const slot = agendaSlot(schedule, date);
+  if (!slot) return -1;
+  if (DATE_ONLY.test(slot.start)) return -1;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: safeZone(schedule.timezone),
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(slot.start));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  return get("hour") * 60 + get("minute");
 }
 
 /**
  * One list grouped by day, ascending from today, with no 14-day cut: each item
  * sits under the single day groupForAgenda assigns it; past items are dropped.
+ * Within a day: all-day first, then by start time, ties by title.
  */
-export function agendaGroups<T extends { event: { schedule: ScheduleLike } }>(
+export function agendaGroups<T extends { event: { title: string; schedule: ScheduleLike } }>(
   items: T[],
   todayIso: string,
   allowed?: (date: string) => boolean,
@@ -364,7 +380,11 @@ export function agendaGroups<T extends { event: { schedule: ScheduleLike } }>(
   }
   return Array.from(byDate.keys())
     .sort()
-    .map((date) => ({ date, items: byDate.get(date)! }));
+    .map((date) => {
+      const keyed = byDate.get(date)!.map((item) => ({ item, key: agendaSortKey(item.event.schedule, date) }));
+      keyed.sort((a, b) => a.key - b.key || a.item.event.title.localeCompare(b.item.event.title));
+      return { date, items: keyed.map((k) => k.item) };
+    });
 }
 
 function formatDay(iso: string, tz: string): string {
