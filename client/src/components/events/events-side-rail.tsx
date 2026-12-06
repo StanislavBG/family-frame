@@ -59,8 +59,26 @@ export function placePins(items: EventItem[]): PlacePin[] {
   }));
 }
 
+/** Nudges overlapping pins apart along x (9 points per step) so no pin hides another; pure and deterministic. */
+export function spreadPins(pins: PlacePin[]): PlacePin[] {
+  const clamp = (v: number) => Math.min(95, Math.max(5, v));
+  const placed: PlacePin[] = [];
+  for (const p of pins) {
+    let x = clamp(p.x);
+    const y = clamp(p.y);
+    let step = 9;
+    const hits = () => placed.some((q) => Math.abs(q.x - x) <= 8 && Math.abs(q.y - y) <= 8);
+    for (let n = 0; n < pins.length && hits(); n++) {
+      if (step > 0 && x + step > 95) step = -9;
+      x = clamp(x + step);
+    }
+    placed.push({ ...p, x, y });
+  }
+  return placed;
+}
+
 const GRID =
-  "bg-[linear-gradient(to_right,rgba(93,86,72,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(93,86,72,0.08)_1px,transparent_1px)] bg-[size:32px_32px]";
+  "bg-[linear-gradient(to_right,rgba(93,86,72,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(93,86,72,0.08)_1px,transparent_1px)] dark:bg-[linear-gradient(to_right,rgba(255,250,240,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,250,240,0.08)_1px,transparent_1px)] bg-[size:32px_32px]";
 
 export function PlacesSchematic({ pins, size }: { pins: PlacePin[]; size: "card" | "full" }) {
   return (
@@ -68,22 +86,25 @@ export function PlacesSchematic({ pins, size }: { pins: PlacePin[]; size: "card"
       className={cn("relative w-full overflow-hidden rounded-[14px] border", PAGE, LINE, GRID, size === "card" ? "h-[260px]" : "h-[60vh]")}
       data-testid={`events-map-${size}`}
     >
-      {pins.map((p) => (
+      {spreadPins(pins).map((p) => (
         <a
           key={p.key}
           href={p.url}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`${p.label}: ${p.count} events`}
-          title={p.label}
-          className={cn(
-            "absolute flex h-[30px] w-[30px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#fffaf0] text-xs font-bold text-white dark:border-card dark:text-[#1a1612]",
-            SATCHEL_TONES.clay.solid,
-          )}
+          className="absolute flex min-h-11 min-w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
           style={{ left: `${p.x}%`, top: `${p.y}%` }}
           data-testid="events-map-pin"
         >
-          {p.count}
+          <span
+            className={cn(
+              "flex h-[30px] w-[30px] items-center justify-center rounded-full border-2 border-[#fffaf0] text-xs font-bold text-white dark:border-card dark:text-[#1a1612]",
+              SATCHEL_TONES.clay.solid,
+            )}
+          >
+            {p.count}
+          </span>
         </a>
       ))}
     </div>
@@ -95,7 +116,7 @@ export function PlacesList({ pins }: { pins: PlacePin[] }) {
     <ul className="space-y-1" data-testid="events-places-list">
       {pins.map((p) => (
         <li key={p.key} className="flex items-center justify-between gap-2 text-base">
-          <a href={p.url} target="_blank" rel="noopener noreferrer" className="underline">
+          <a href={p.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline">
             {p.label}
           </a>
           <span className={MUTED}>{p.count === 1 ? "1 event" : `${p.count} events`}</span>
@@ -118,6 +139,11 @@ function MapCard({ items }: { items: EventItem[] }) {
       ) : (
         <>
           <PlacesSchematic pins={pins} size="card" />
+          <ul className="space-y-1 text-base" data-testid="events-map-top">
+            {pins.slice(0, 3).map((p) => (
+              <li key={p.key}>{`${p.label} · ${p.count}`}</li>
+            ))}
+          </ul>
           <div className="flex items-center justify-between gap-2">
             <span className={cn("text-sm", MUTED)}>{pins.length === 1 ? "1 place" : `${pins.length} places`}</span>
             <button
@@ -227,7 +253,7 @@ function YourWeekCard({ items, today }: { items: EventItem[]; today: string }) {
                   {going ? "GOING" : "SAVED"}
                 </span>
                 <span className="min-w-0">
-                  <Link href={`/${encodeURIComponent(item.eventId)}`} className="block font-semibold underline-offset-2 hover:underline">
+                  <Link href={`/${encodeURIComponent(item.eventId)}`} className="inline-flex min-h-11 items-center font-semibold underline-offset-2 hover:underline">
                     {item.event.title}
                   </Link>
                   <span className={cn("block text-sm", MUTED)}>{when}</span>
