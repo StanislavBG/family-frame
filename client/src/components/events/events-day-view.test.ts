@@ -89,4 +89,15 @@ describe("EventsDayView", () => {
     expect(only).toMatch(/events-day-view-count[^>]*>0 events · 1 class</);
     expect(only).not.toContain("Nothing planned for this day.");
   });
+
+  it("renders week buttons and disables Previous week at today", () => {
+    const html = render([item("s1")], "2026-10-24", "2026-10-24");
+    expect(html).toContain('aria-label="Next week"');
+    expect(html).toMatch(/aria-label="Previous week" aria-disabled="true"/);
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain("1 event");
+    expect(html).toMatch(/<h2[^>]*>Morning<\/h2>/);
+    const later = render([], "2026-11-20", "2026-10-24");
+    expect(later).toMatch(/aria-label="Previous week" aria-disabled="false"/);
+  });
 });

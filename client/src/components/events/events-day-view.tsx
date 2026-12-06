@@ -1,7 +1,7 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { LINE, MUTED, SERIF, SURFACE, ToneChip } from "@/components/person/satchel";
+import { LINE, MUTED, SATCHEL_TONES, SERIF, SURFACE, ToneChip } from "@/components/person/satchel";
 import { EventsDayCard } from "@/components/events/events-day-card";
 import { dayCounts, dayStrip, dayViewSections, formatDayCount } from "@/lib/events-day";
 import { tripBadge, type EventItem } from "@/lib/events";
@@ -18,8 +18,9 @@ interface EventsDayViewProps {
 }
 
 const NAV = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border";
-const GRID = "grid gap-2 lg:grid-cols-2 xl:grid-cols-3";
-const H3 = "text-sm font-bold uppercase tracking-wide text-[#5d5648] dark:text-muted-foreground";
+const GRID = "grid gap-2 lg:grid-cols-2";
+const H2 = "text-xl font-bold text-[#1a1612] dark:text-foreground";
+const INK = "bg-[#1a1612] text-[#fffaf0] dark:bg-foreground dark:text-background";
 
 function utcDate(iso: string): Date {
   const [y, m, d] = iso.split("-").map(Number);
@@ -58,7 +59,24 @@ function TripCard({ item }: { item: EventItem }) {
 export function EventsDayView({ items, trips, dateIso, todayIso, isDayShown, onDateChange }: EventsDayViewProps) {
   const shown = !isDayShown || isDayShown(dateIso);
   const sections = useMemo(() => (shown ? dayViewSections(items, dateIso) : []), [items, dateIso, shown]);
-  const strip = useMemo(() => dayStrip(items, dateIso, todayIso), [items, dateIso, todayIso]);
+  // The strip is anchored on the day picked outside it; a tap inside the strip keeps anchor and weekOffset.
+  const [anchor, setAnchor] = useState(dateIso);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const stripTap = useRef<string | null>(null);
+  useEffect(() => {
+    if (stripTap.current === dateIso) {
+      stripTap.current = null;
+      return;
+    }
+    stripTap.current = null;
+    setAnchor(dateIso);
+    setWeekOffset(0);
+  }, [dateIso]);
+  const strip = useMemo(
+    () => dayStrip(items, anchor, todayIso, weekOffset),
+    [items, anchor, todayIso, weekOffset],
+  );
+  const prevWeekDisabled = addDaysIso(strip[strip.length - 1].iso, -7) < todayIso;
   const counts = useMemo(() => (shown ? dayCounts(items, dateIso) : { events: 0, classes: 0 }), [items, dateIso, shown]);
   const weekday = weekdayOfIso(dateIso);
   const showTrips = shown && (weekday === 0 || weekday === 6) && trips.length > 0;
@@ -107,29 +125,59 @@ export function EventsDayView({ items, trips, dateIso, todayIso, isDayShown, onD
         </button>
       </header>
 
-      <nav className="grid grid-cols-7 gap-1.5" aria-label="Next days" data-testid="events-day-strip">
-        {strip.map((day) => {
-          const selected = day.iso === dateIso;
-          return (
-            <button
-              key={day.iso}
-              type="button"
-              className={cn(
-                "flex min-h-14 flex-col items-center justify-center rounded-2xl border px-1 py-1.5",
-                selected ? "bg-[#f3e1b5] text-[#6b4e0a] dark:bg-[#f4d06f]/20 dark:text-[#f4d06f]" : SURFACE,
-                LINE,
-              )}
-              aria-current={selected ? "date" : undefined}
-              onClick={() => onDateChange(day.iso)}
-              data-testid={`events-day-strip-${day.iso}`}
-            >
-              <span className="text-xs font-semibold uppercase">{weekdayShort(day.iso)}</span>
-              <span className={cn(SERIF, "text-lg font-bold leading-none")}>{Number(day.iso.slice(8))}</span>
-              <span className="text-xs">{day.count}</span>
-            </button>
-          );
-        })}
-      </nav>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className={cn(NAV, SURFACE, LINE, prevWeekDisabled && "opacity-40")}
+          aria-label="Previous week"
+          aria-disabled={prevWeekDisabled}
+          onClick={() => !prevWeekDisabled && setWeekOffset((w) => w - 1)}
+          data-testid="events-day-week-prev"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <nav className="grid min-w-0 flex-1 grid-cols-7 gap-1.5" aria-label="Week" data-testid="events-day-strip">
+          {strip.map((day) => {
+            const selected = day.iso === dateIso;
+            return (
+              <button
+                key={day.iso}
+                type="button"
+                className={cn(
+                  "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-2xl border px-1 py-1.5",
+                  selected ? INK : SURFACE,
+                  LINE,
+                )}
+                aria-pressed={selected}
+                aria-current={selected ? "date" : undefined}
+                onClick={() => {
+                  stripTap.current = day.iso;
+                  onDateChange(day.iso);
+                }}
+                data-testid={`events-day-strip-${day.iso}`}
+              >
+                <span className="text-xs font-semibold uppercase">{weekdayShort(day.iso)}</span>
+                <span className={cn(SERIF, "text-lg font-bold leading-none")}>{Number(day.iso.slice(8))}</span>
+                <span className="flex h-1.5 gap-0.5" aria-hidden="true">
+                  {Array.from({ length: day.dots }, (_, i) => (
+                    <span key={i} className={cn("h-1.5 w-1.5 rounded-full", selected ? "bg-current" : SATCHEL_TONES.clay.solid)} />
+                  ))}
+                </span>
+                <span className="text-xs">{day.count} {day.count === 1 ? "event" : "events"}</span>
+              </button>
+            );
+          })}
+        </nav>
+        <button
+          type="button"
+          className={cn(NAV, SURFACE, LINE)}
+          aria-label="Next week"
+          onClick={() => setWeekOffset((w) => w + 1)}
+          data-testid="events-day-week-next"
+        >
+          <ChevronRight className="h-5 w-5" />
+        </button>
+      </div>
 
       {counts.events === 0 && counts.classes === 0 && (
         <p className={cn("text-base", MUTED)} data-testid="events-day-view-empty">
@@ -139,7 +187,12 @@ export function EventsDayView({ items, trips, dateIso, todayIso, isDayShown, onD
 
       {sections.map((section) => (
         <div key={section.key} className="space-y-1.5" data-testid={`events-day-section-${section.key}`}>
-          <h3 className={H3}>{section.title}</h3>
+          <div className="flex items-baseline gap-2">
+            <h2 className={cn(SERIF, H2)}>{section.title}</h2>
+            <span className={cn("text-sm", MUTED)}>
+              {section.entries.length} {section.entries.length === 1 ? "event" : "events"}
+            </span>
+          </div>
           <div className={GRID}>
             {section.entries.map((entry) => (
               <EventsDayCard key={`${entry.item.eventId}-${entry.window.open}`} entry={entry} />
@@ -150,7 +203,7 @@ export function EventsDayView({ items, trips, dateIso, todayIso, isDayShown, onD
 
       {showTrips && (
         <div className="space-y-1.5" data-testid="events-day-view-trips">
-          <h3 className={H3}>Trip ideas for any weekend</h3>
+          <h2 className={cn(SERIF, H2)}>Trip ideas for any weekend</h2>
           <div className={GRID}>
             {trips.map((item) => (
               <TripCard key={item.eventId} item={item} />

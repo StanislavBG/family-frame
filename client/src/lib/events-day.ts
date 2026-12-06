@@ -15,6 +15,8 @@ export interface DayStripDay {
   count: number;
   isToday: boolean;
   isWeekend: boolean;
+  /** Density dots, 1 per 2 events, at most 5. */
+  dots: number;
 }
 
 const TITLES: Record<DaySectionKey, string> = {
@@ -78,15 +80,25 @@ export function formatDayCount({ events, classes }: DayCounts): string {
   return `${e} · ${classes} ${classes === 1 ? "class" : "classes"}`;
 }
 
-/** Seven days to jump across: from today while selected is within it, else from selected. */
-export function dayStrip(items: EventItem[], selectedIso: string, todayIso: string): DayStripDay[] {
+/**
+ * Seven days to jump across: from today while selected is within it, else from selected;
+ * weekOffset (whole weeks) shifts the window by 7 days each.
+ */
+export function dayStrip(items: EventItem[], selectedIso: string, todayIso: string, weekOffset = 0): DayStripDay[] {
   const inWindow = selectedIso >= todayIso && selectedIso <= addDaysIso(todayIso, STRIP_DAYS - 1);
-  const start = inWindow ? todayIso : selectedIso;
+  const start = addDaysIso(inWindow ? todayIso : selectedIso, STRIP_DAYS * weekOffset);
   const days: DayStripDay[] = [];
   for (let i = 0; i < STRIP_DAYS; i++) {
     const iso = addDaysIso(start, i);
     const weekday = weekdayOfIso(iso);
-    days.push({ iso, count: dayCounts(items, iso).events, isToday: iso === todayIso, isWeekend: weekday === 0 || weekday === 6 });
+    const count = dayCounts(items, iso).events;
+    days.push({
+      iso,
+      count,
+      isToday: iso === todayIso,
+      isWeekend: weekday === 0 || weekday === 6,
+      dots: Math.min(5, Math.ceil(count / 2)),
+    });
   }
   return days;
 }

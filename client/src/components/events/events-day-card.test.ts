@@ -50,7 +50,7 @@ describe("EventsDayCard", () => {
     expect(html).toContain("Close to home");
     expect(html).toContain("Riverside Farm, Portland");
     expect(html).toContain("2.5 km");
-    expect(html).toContain("Map");
+    expect(html).toContain('aria-label="Show Riverside Farm on map"');
     expect(html).not.toContain("Suggested visit");
     expect(html).toContain('aria-pressed="false"');
   });
@@ -90,11 +90,27 @@ describe("EventsDayCard", () => {
     expect(html).not.toContain("Suggested visit");
   });
 
-  it("presses Interested when interested and disables it when going", () => {
+  it("shows NEW only for response new", () => {
+    expect(render(item("n1", {}, { response: "new" as EventItem["response"] }), "2026-10-24", "sessions")).toContain(">NEW<");
+    expect(render(item("n2", {}, { response: "interested" }), "2026-10-24", "sessions")).not.toContain(">NEW<");
+  });
+
+  it("shows Sign up only for a sign-up event", () => {
+    const plain = item("p1", {
+      cost: { ...SAMPLE_EVENT.cost, registrationRequired: false, registrationUrl: undefined },
+    });
+    expect(render(plain, "2026-10-24", "sessions")).not.toContain("Sign up");
+    const signup = item("p2", {
+      cost: { ...SAMPLE_EVENT.cost, registrationRequired: true, registrationUrl: "https://riversidefarm.example/signup" },
+    });
+    expect(render(signup, "2026-10-24", "sessions")).toContain("events-day-card-signup-p2");
+  });
+
+  it("links to the event once interested and offers a button otherwise", () => {
     const pressed = render(item("i1", {}, { response: "interested" }), "2026-10-24", "sessions");
-    expect(pressed).toContain('aria-pressed="true"');
-    expect(pressed).not.toMatch(/<button[^>]*disabled/);
-    const going = render(item("g1", {}, { response: "going" }), "2026-10-24", "sessions");
-    expect(going).toMatch(/<button[^>]*disabled/);
+    expect(pressed).toMatch(/<a[^>]*aria-label="Interested, open event"[^>]*data-testid="events-interested-i1"/);
+    expect(pressed).not.toContain("aria-pressed");
+    const open = render(item("i2"), "2026-10-24", "sessions");
+    expect(open).toMatch(/<button[^>]*aria-pressed="false"[^>]*data-testid="events-interested-i2"/);
   });
 });

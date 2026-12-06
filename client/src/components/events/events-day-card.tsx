@@ -1,28 +1,21 @@
 import { Link } from "wouter";
-import { MapPin, Star } from "lucide-react";
-import { isOngoingClass, signUpUrl } from "@shared/events-activity";
+import { MapPin } from "lucide-react";
+import { agesInYears, isOngoingClass, needsSignUp, signUpUrl } from "@shared/events-activity";
 import { DEFAULT_VISIT_PREFS, suggestVisit, type VisitPrefs } from "@shared/events-visit";
-import { LINE, MUTED, SERIF, SURFACE, ToneChip } from "@/components/person/satchel";
+import { LINE, MUTED, SATCHEL_TONES, SERIF, SURFACE, ToneChip } from "@/components/person/satchel";
+import { InterestedToggle } from "@/components/events/events-interested-toggle";
 import {
   CATEGORY_META,
+  formatClock,
   formatClockRange,
   formatCost,
   formatWhere,
   useEventPreferences,
-  useRespond,
   type DayEntry,
   type EventItem,
 } from "@/lib/events";
 import { hasMapLocation, mapUrl } from "@/lib/event-detail";
 import { cn } from "@/lib/utils";
-
-const ACTION =
-  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border px-4 text-base font-semibold";
-const MAP_LINK = cn(
-  ACTION,
-  "border-transparent bg-[#dde8f1] text-[#3d6a8f] dark:bg-[#8fb4d4]/15 dark:text-[#8fb4d4]",
-);
-const PRESSED = "bg-[#f3e1b5] text-[#6b4e0a] dark:bg-[#f4d06f]/20 dark:text-[#f4d06f]";
 
 /** The time line for a day entry: set time, hours, or the class's recurrence text. */
 export function dayCardTimeLine(entry: DayEntry<EventItem>, visitPrefs: VisitPrefs): { when: string; visit?: string } {
@@ -39,11 +32,16 @@ export function dayCardTimeLine(entry: DayEntry<EventItem>, visitPrefs: VisitPre
   };
 }
 
+function agesLabel(audience: EventItem["event"]["audience"]): string | null {
+  const { ageMin, ageMax } = agesInYears(audience);
+  if (ageMin === undefined && ageMax === undefined) return null;
+  return `Ages ${ageMin ?? 0}${ageMax !== undefined ? `–${ageMax}` : "+"}`;
+}
+
 export function EventsDayCard({ entry }: { entry: DayEntry<EventItem> }) {
   const { item } = entry;
   const { event } = item;
   const { data: prefs } = useEventPreferences();
-  const respond = useRespond(item.eventId);
   const visitPrefs: VisitPrefs = prefs
     ? {
         visitBlockMinutes: prefs.visitBlockMinutes,
@@ -56,81 +54,96 @@ export function EventsDayCard({ entry }: { entry: DayEntry<EventItem> }) {
   const km = item.rec.distanceKm;
   const where = formatWhere(event.location);
   const { when, visit } = dayCardTimeLine(entry, visitPrefs);
-  const url = signUpUrl(event);
-  const interested = item.response === "interested";
-  const going = item.response === "going";
+  const [start, end] = entry.window.kind === "session"
+      ? [formatClock(entry.window.open), formatClock(entry.window.close)]
+      : [when, undefined];
+  const url = needsSignUp(event) ? signUpUrl(event) : undefined;
+  const ages = agesLabel(event.audience);
+  const venue = event.location.venueName || event.title;
   const id = item.eventId;
 
   return (
     <article
-      className={cn("space-y-2 rounded-2xl border p-3", SURFACE, LINE)}
+      className={cn("flex flex-wrap gap-4 rounded-[18px] border px-4.5 py-4", SURFACE, LINE)}
       data-testid={`events-day-card-${id}`}
     >
-      <div className="text-sm font-semibold text-[#1a1612] dark:text-foreground" data-testid={`events-day-card-time-${id}`}>
-        {when}
-        {visit && <span className={cn("block font-normal", MUTED)}>{visit}</span>}
-      </div>
-      <Link
-        href={`/${encodeURIComponent(id)}`}
-        className={cn(
-          SERIF,
-          "block min-h-11 text-lg font-bold leading-snug text-[#1a1612] dark:text-foreground",
-          event.status === "cancelled" && "line-through",
+      <div className="basis-[92px] shrink-0 space-y-1" data-testid={`events-day-card-time-${id}`}>
+        <div className="text-base font-bold text-[#1a1612] dark:text-foreground">{start}</div>
+        {end && <div className={cn("text-sm", MUTED)}>to {end}</div>}
+        {visit && <div className={cn("text-sm", MUTED)}>{visit}</div>}
+        {item.response === "new" && (
+          <span
+            className={cn(
+              SATCHEL_TONES.clay.solid,
+              "inline-block rounded-full px-2 py-0.5 text-[11px] font-bold tracking-[.06em] text-white dark:text-[#1a1612]",
+            )}
+            data-testid={`events-day-card-new-${id}`}
+          >
+            NEW
+          </span>
         )}
-      >
-        {event.title}
-      </Link>
-      {event.summary && <p className={cn("text-base", MUTED)}>{event.summary}</p>}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <ToneChip tone={cat.tone}>{cat.label}</ToneChip>
-        {item.closeToHome === true && <ToneChip tone="leaf">Close to home</ToneChip>}
-        <span className={cn("text-sm", MUTED)} data-testid={`events-day-card-cost-${id}`}>
-          {formatCost(event.cost)}
-        </span>
       </div>
-      {(where || km !== undefined) && (
-        <p className={cn("text-sm", MUTED)}>
-          {where}
-          {where && km !== undefined && " · "}
-          {km !== undefined && `${km.toFixed(1)} km`}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className={cn(ACTION, SURFACE, LINE, interested && PRESSED)}
-          aria-pressed={interested}
-          disabled={going || respond.isPending}
-          onClick={() => respond.mutate({ response: "interested", addToCalendar: false })}
-          data-testid={`events-day-card-interested-${id}`}
+      <div className="min-w-0 flex-1 basis-[240px] space-y-2">
+        <Link
+          href={`/${encodeURIComponent(id)}`}
+          className={cn(
+            SERIF,
+            "block min-h-11 text-lg font-bold leading-snug text-[#1a1612] dark:text-foreground",
+            event.status === "cancelled" && "line-through",
+          )}
         >
-          <Star className="h-4 w-4" aria-hidden="true" />
-          Interested
-        </button>
-        {url && (
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(ACTION, LINE)}
-            data-testid={`events-day-card-signup-${id}`}
-          >
-            Sign up
-          </a>
+          {event.title}
+        </Link>
+        {event.summary && <p className={cn("line-clamp-2 text-base", MUTED)}>{event.summary}</p>}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <ToneChip tone={cat.tone}>{cat.label}</ToneChip>
+          {item.closeToHome === true && <ToneChip tone="leaf">Close to home</ToneChip>}
+          {item.hasUnseenUpdate && (
+            <ToneChip tone="clay" data-testid={`events-day-card-changed-${id}`}>
+              Changed
+            </ToneChip>
+          )}
+          {ages && <span className={cn("text-sm", MUTED)}>{ages}</span>}
+          <span className={cn("text-sm", MUTED)} data-testid={`events-day-card-cost-${id}`}>
+            {formatCost(event.cost)}
+          </span>
+        </div>
+        {(where || km !== undefined) && (
+          <p className={cn("text-sm", MUTED)}>
+            {where}
+            {where && km !== undefined && " · "}
+            {km !== undefined && `${km.toFixed(1)} km`}
+          </p>
         )}
-        {hasMapLocation(event.location) && (
-          <a
-            href={mapUrl(event.location)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={MAP_LINK}
-            aria-label={`Open ${event.location.venueName || event.title} in Google Maps`}
-            data-testid={`events-day-card-map-${id}`}
-          >
-            <MapPin className="h-4 w-4" aria-hidden="true" />
-            Map
-          </a>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <InterestedToggle item={item} />
+          {url && (
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                SATCHEL_TONES.clay.solid,
+                "inline-flex h-11 items-center justify-center rounded-full px-4 text-base font-semibold text-white dark:text-[#1a1612]",
+              )}
+              data-testid={`events-day-card-signup-${id}`}
+            >
+              Sign up
+            </a>
+          )}
+          {hasMapLocation(event.location) && (
+            <a
+              href={mapUrl(event.location)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn("inline-flex h-11 w-11 items-center justify-center rounded-full border", SURFACE, LINE)}
+              aria-label={`Show ${venue} on map`}
+              data-testid={`events-day-card-map-${id}`}
+            >
+              <MapPin className={cn("h-5 w-5", SATCHEL_TONES.sky.fg)} aria-hidden="true" />
+            </a>
+          )}
+        </div>
       </div>
     </article>
   );

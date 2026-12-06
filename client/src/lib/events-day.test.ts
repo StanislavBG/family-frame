@@ -63,9 +63,23 @@ describe("dayStrip", () => {
   it("flags today and weekends and counts without ongoing classes", () => {
     const ongoing = make("o", "Pottery class", { start: "2026-10-01T00:00:00Z", end: "2026-12-01T00:00:00Z", allDay: true });
     const strip = dayStrip([at("a", "09:00"), at("b", "13:00"), ongoing], "2026-10-24", today);
-    expect(strip[0]).toEqual({ iso: "2026-10-24", count: 2, isToday: true, isWeekend: true });
+    expect(strip[0]).toEqual({ iso: "2026-10-24", count: 2, isToday: true, isWeekend: true, dots: 1 });
     expect(strip[1]).toMatchObject({ iso: "2026-10-25", count: 0, isToday: false, isWeekend: true });
     expect(strip[2].isWeekend).toBe(false);
+  });
+
+  it("shifts by whole weeks with weekOffset", () => {
+    expect(dayStrip([], "2026-10-24", today, 1)[0].iso).toBe("2026-10-31");
+    expect(dayStrip([], "2026-10-24", today, 1)[6].iso).toBe("2026-11-06");
+    expect(dayStrip([], "2026-10-24", today, -1)[0].iso).toBe("2026-10-17");
+    expect(dayStrip([], "2026-10-24", today, 0)[0].iso).toBe("2026-10-24");
+  });
+
+  it("caps dots at 5, one per two events", () => {
+    const many = Array.from({ length: 12 }, (_, i) => at(`m${i}`, "09:00"));
+    expect(dayStrip(many, "2026-10-24", today)[0].dots).toBe(5);
+    expect(dayStrip(many.slice(0, 3), "2026-10-24", today)[0].dots).toBe(2);
+    expect(dayStrip([], "2026-10-24", today)[0].dots).toBe(0);
   });
 });
 
