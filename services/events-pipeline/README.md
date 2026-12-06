@@ -137,7 +137,7 @@ To end inside the 4-hour limit, `all` stops starting re-checks 195 minutes after
 The printed JSON line carries `mode`, `dryRun`, `discover`, `refresh`, `trips`, `haiku` (sessions and cost summed over the phases), `ms` and, for a non-dry `all` run, `pruned`. Each phase's stats are also stored in the local DB (`runs.stats_json`), which `report` reads. Fields:
 
 - `haiku`: `sessions`, `costUsd`.
-- `discover`: `households`, `purged`, `searches`, `candidates`, `invalidCandidates`, `newEvents`, `merged`, `published`, `skipped`, `errors`, `ranked`, `closeToHome` (ranked picks that are close to home), `classes`, `geocodeHits` / `geocodeMisses`.
+- `discover`: `households`, `purged`, `searches`, `candidates`, `invalidCandidates`, `newEvents`, `merged`, `published`, `skipped`, `errors`, `ranked`, `closeToHome` (ranked picks that are close to home), `classes`, `withdrawnEveryday` (unanswered, off-calendar recommendations withdrawn because they now break distance or avoided places; dry runs count would-be), `geocodeHits` / `geocodeMisses`.
 - `normalizeRejected` and `normalizeRejectReasons`; `searchFailures` and `skippedByReason` (counts by reason).
 - `linkCheck`: `ok`, `dead`, `moved`, `blocked`, `refused`, `error`.
 - `officialCheck`: `confirmed`, `rejected`, `unavailable`.

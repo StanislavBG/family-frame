@@ -44,7 +44,7 @@ function state(id: string, over: Partial<FfState> = {}): FfState {
 }
 
 interface Fake {
-  ff: Pick<FfClient, "listHouseholds" | "getState" | "putRecommendations" | "recordRun">;
+  ff: Pick<FfClient, "listHouseholds" | "getState" | "putRecommendations" | "recordRun" | "withdraw">;
   calls: string[];
   puts: RecommendationInput[];
 }
@@ -64,6 +64,10 @@ function fakeFf(households: FfHousehold[], states: Record<string, FfState>, call
         calls.push(`put:${id}`);
         puts.push(...body.recommendations);
         return { created: body.recommendations.length, updated: 0, unchanged: 0, ids: [], changed: [] };
+      },
+      withdraw: async (id, eventId) => {
+        calls.push(`withdraw:${id}:${eventId}`);
+        return { deleted: true };
       },
       recordRun: async () => {
         calls.push("recordRun");
@@ -655,4 +659,96 @@ test("search prompt avoids only places every household in the area avoids", asyn
   assert.ok(one.includes("Seattle"), "positive control: a lone avoiding household puts Seattle in the prompt");
   const two = await promptsFor([household("h1"), household("h2")], { h1: prefsState("h1", { everydayAvoidPlaces: ["Seattle"] }) });
   assert.ok(!two.includes("Seattle"), two);
+});
+
+// Withdraw existing recommendations that now break the everyday rules.
+import { pushEvent } from "./dispatch";
+import type { FfEvent } from "../../shared/events";
+
+function storedEvent(db: ReturnType<typeof openEventsDb>, over: Record<string, unknown>): FfEvent {
+  const norm = normalizeCandidate({ ...candidate, ...over }, { now, defaultTimezone: "America/Los_Angeles" });
+  assert.ok(norm.ok);
+  if (!norm.ok) throw new Error("bad");
+  upsertEvent(db, norm.event, areaKey(address), "9999-12-31T00:00:00.000Z");
+  return norm.event;
+}
+
+function holding(db: ReturnType<typeof openEventsDb>, hh: string, ev: FfEvent, trip = false) {
+  const published = { event: ev, whyForHousehold: "w", highlights: [], tips: [], matchScore: 0.5, matchReasons: [], ...(trip ? { tripType: "day-trip", trip: {} } : {}) } as unknown as RecommendationInput;
+  recordRecommendation(db, { householdId: hh, eventId: ev.id, publishedAt: "t", publishedHash: "h", published });
+  return recRow(ev.title, ev.schedule.start, { eventId: ev.id, fingerprint: ev.fingerprint, response: "new" });
+}
+
+const seattleOver = { title: "Seattle Toddler Romp", city: "Seattle", region: "WA" };
+
+async function withdrawCase(opts: { response?: string; calendarLinked?: boolean; trip?: boolean; dryRun?: boolean; prefs?: Record<string, unknown>; geo?: { geocode: (q: string) => Promise<unknown> }; withdraw?: () => Promise<unknown>; over?: Record<string, unknown> }) {
+  const db = openEventsDb(":memory:");
+  const ev = storedEvent(db, opts.over ?? seattleOver);
+  const row = holding(db, "h1", ev, opts.trip);
+  const rec = { ...row, response: opts.response ?? "new", calendarLinked: opts.calendarLinked ?? false };
+  const calls: string[] = [];
+  const f = fakeFf([household("h1")], { h1: prefsState("h1", opts.prefs ?? { everydayAvoidPlaces: ["Seattle"] }) }, calls);
+  (f.ff.getState as unknown) = async () => ({ ...prefsState("h1", opts.prefs ?? { everydayAvoidPlaces: ["Seattle"] }), recommendations: [rec] });
+  if (opts.withdraw) (f.ff as { withdraw: unknown }).withdraw = opts.withdraw;
+  const stats = await runDiscover({ db, links: okLinks, geocoder: (opts.geo ?? geocoder) as typeof geocoder, now, runId: "r", limits, ff: f.ff, runner: fakeRunner(found()), dryRun: opts.dryRun });
+  return { db, ev, stats, calls, f };
+}
+
+test("unanswered avoided-place rec is withdrawn, its row deleted and later pushes skip it", async () => {
+  const { db, ev, stats, calls, f } = await withdrawCase({});
+  assert.equal(stats.withdrawnEveryday, 1);
+  assert.ok(calls.includes(`withdraw:h1:${ev.id}`), calls.join(","));
+  assert.equal(listRecommendationsForHousehold(db, "h1").length, 0);
+  const before = f.puts.length;
+  const sink = { checked: 0, changed: 0, cancelled: 0, pushed: 0, failed: 0 };
+  await pushEvent({ db, ff: f.ff, runner: fakeRunner(found()), now, runId: "r2" } as Parameters<typeof pushEvent>[0], ev, sink);
+  assert.equal(sink.pushed, 0);
+  assert.equal(f.puts.length, before);
+});
+
+test("answered, calendar-linked and trip-idea recs are kept", async () => {
+  for (const c of [{ response: "going" }, { calendarLinked: true }, { trip: true }]) {
+    const { db, stats, calls } = await withdrawCase(c);
+    assert.equal(stats.withdrawnEveryday, 0, JSON.stringify(c));
+    assert.ok(!calls.some((x) => x.startsWith("withdraw")), JSON.stringify(c));
+    assert.equal(listRecommendationsForHousehold(db, "h1").length, 1);
+  }
+});
+
+test("dry run counts but withdraws nothing", async () => {
+  const { db, stats, calls } = await withdrawCase({ dryRun: true });
+  assert.equal(stats.withdrawnEveryday, 1);
+  assert.ok(!calls.some((x) => x.startsWith("withdraw")));
+  assert.equal(listRecommendationsForHousehold(db, "h1").length, 1);
+});
+
+test("distance withdraw needs a geocode; positive control withdraws beyond max distance", async () => {
+  const far = { over: { title: "Far Gym Class" }, prefs: { maxDistanceKm: 16 } };
+  const pos = await withdrawCase({ ...far, geo: cityGeo(0.36) });
+  assert.equal(pos.stats.withdrawnEveryday, 1);
+  const nullGeo = { geocode: async (q: string) => (q.includes("1 Main St") ? home : null) };
+  const n = await withdrawCase({ ...far, geo: nullGeo });
+  assert.equal(n.stats.withdrawnEveryday, 0);
+  assert.equal(listRecommendationsForHousehold(n.db, "h1").length, 1);
+  const throwGeo = { geocode: async (q: string) => { if (q.includes("1 Main St")) return home; throw new Error("boom"); } };
+  const t = await withdrawCase({ ...far, geo: throwGeo });
+  assert.equal(t.stats.withdrawnEveryday, 0);
+  assert.equal(listRecommendationsForHousehold(t.db, "h1").length, 1);
+});
+
+test("household without coordinates keeps distance-violating recs", async () => {
+  const noHome = { geocode: async (q: string) => (q.includes("1 Main St") ? null : { lat: home.lat + 0.36, lon: home.lon }) };
+  const r = await withdrawCase({ over: { title: "Far Gym Class" }, prefs: { maxDistanceKm: 16 }, geo: noHome });
+  assert.equal(r.stats.withdrawnEveryday, 0);
+  assert.equal(listRecommendationsForHousehold(r.db, "h1").length, 1);
+});
+
+test("notSharing on withdraw purges the household; a throwing withdraw counts an error and keeps the row", async () => {
+  const gone = await withdrawCase({ withdraw: async () => ({ notSharing: true }) });
+  assert.equal(gone.stats.purged, 1);
+  assert.equal(gone.stats.withdrawnEveryday, 0);
+  assert.deepEqual(listHouseholds(gone.db).map((h) => h.id), []);
+  const err = await withdrawCase({ withdraw: async () => { throw new Error("x"); } });
+  assert.equal(err.stats.errors, 1);
+  assert.equal(listRecommendationsForHousehold(err.db, "h1").length, 1);
 });

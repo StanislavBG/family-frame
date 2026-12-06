@@ -11,6 +11,7 @@ import {
 import { aggregatePreferences, type PreferenceSummary } from "../../shared/events-preferences";
 import {
   deleteHousehold,
+  deleteRecommendation,
   getEvent,
   getEventByFingerprint,
   getOfficialCheck,
@@ -19,6 +20,7 @@ import {
   markOfficialChecked,
   listEventsInArea,
   listHouseholds as listLocalHouseholds,
+  listPublishedForHousehold,
   listRecommendationsForHousehold,
   lastSearchAt,
   logSearch,
@@ -53,7 +55,7 @@ import { createLinkChecker, type LinkResult, type LinkStats } from "./links";
 
 type LinkChecker = ReturnType<typeof createLinkChecker>;
 import { isNearDuplicate, mergeDuplicate, normalizeCandidate } from "./normalize";
-import { rankForHousehold, type BusyInterval, type RankLimits } from "./rank";
+import { everydayViolation, rankForHousehold, type BusyInterval, type RankLimits } from "./rank";
 import { audienceFor, planSearchTasks, runSearchTask, type WindowKey } from "./search";
 
 const DAY_MS = 86_400_000;
@@ -89,6 +91,8 @@ export interface DiscoverStats {
   ranked: number;
   closeToHome: number;
   classes: number;
+  /** Unanswered, not-on-calendar recommendations withdrawn because they now break the everyday rules (dry runs: would-be). */
+  withdrawnEveryday: number;
   geocodeHits: number;
   geocodeMisses: number;
   linkCheck: LinkStats;
@@ -98,7 +102,7 @@ export interface DiscoverStats {
 
 export interface DiscoverOptions {
   db: EventsDb;
-  ff: Pick<FfClient, "listHouseholds" | "getState" | "putRecommendations" | "recordRun">;
+  ff: Pick<FfClient, "listHouseholds" | "getState" | "putRecommendations" | "recordRun" | "withdraw">;
   runner: HaikuRunner;
   geocoder: Pick<Geocoder, "geocode">;
   now: Date;
@@ -187,6 +191,7 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
     ranked: 0,
     closeToHome: 0,
     classes: 0,
+    withdrawnEveryday: 0,
     geocodeHits: 0,
     geocodeMisses: 0,
     linkCheck: { ok: 0, dead: 0, moved: 0, blocked: 0, refused: 0, error: 0 },
@@ -429,6 +434,63 @@ export async function runDiscover(opts: DiscoverOptions): Promise<DiscoverStats>
   for (const a of active) {
     const hhId = a.h.householdId;
     try {
+      // Withdraw unanswered, off-calendar recommendations that now break the everyday rules.
+      const tripIds = new Set(
+        listPublishedForHousehold(db, hhId)
+          .filter((r) => Boolean(r.published?.trip))
+          .map((r) => r.eventId),
+      );
+      const homeKnown = a.lat !== null && a.lon !== null;
+      const avoidPlaces = a.state.preferences.everydayAvoidPlaces ?? [];
+      let revokedEarly = false;
+      for (const r of [...a.state.recommendations]) {
+        if ((r.response && r.response !== "new") || r.calendarLinked || r.withdrawn || tripIds.has(r.eventId)) continue;
+        const ev = getEvent(db, r.eventId);
+        if (!ev) continue;
+        if (Date.parse(ev.schedule.end ?? ev.schedule.start) < now.getTime()) continue;
+        let distanceKm: number | undefined;
+        if (homeKnown && !ev.location.online) {
+          let point: { lat: number; lon: number } | null = null;
+          if (ev.location.lat !== undefined && ev.location.lon !== undefined) point = { lat: ev.location.lat, lon: ev.location.lon };
+          else {
+            let g = eventGeo.get(ev.id);
+            if (g === undefined) {
+              try {
+                g = await geocodeEventLocation(geocoder, ev.location);
+              } catch (err) {
+                g = null;
+                console.error(`discover: stored event geocode failed: ${errMsg(err)}`);
+              }
+              eventGeo.set(ev.id, g);
+            }
+            point = g ?? null;
+          }
+          if (point) distanceKm = haversineKm({ lat: a.lat as number, lon: a.lon as number }, point);
+        }
+        const v = everydayViolation(ev, { distanceKm, maxDistanceKm: a.state.preferences.maxDistanceKm, avoidPlaces, homeKnown });
+        if (v !== "avoided place" && v !== "beyond max distance") continue;
+        if (dryRun) {
+          console.log(`[dry-run] ${hhId}: would withdraw "${ev.title}" (${v})`);
+          stats.withdrawnEveryday += 1;
+          continue;
+        }
+        try {
+          const res = await ff.withdraw(hhId, r.eventId);
+          if ("notSharing" in res) {
+            deleteHousehold(db, hhId);
+            stats.purged += 1;
+            revokedEarly = true;
+            break;
+          }
+          deleteRecommendation(db, hhId, r.eventId);
+          a.state.recommendations = a.state.recommendations.filter((x) => x.eventId !== r.eventId);
+          stats.withdrawnEveryday += 1;
+        } catch (err) {
+          stats.errors += 1;
+          console.error(`discover: withdraw ${r.eventId} for ${hhId} failed: ${errMsg(err)}`);
+        }
+      }
+      if (revokedEarly) continue;
       const events: FfEvent[] = [];
       const rejectedIds = listRejectedEventIds(db, a.areaKey);
       for (const e of listEventsInArea(db, a.areaKey, startedAt, horizonIso)) {

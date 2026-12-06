@@ -96,7 +96,7 @@ function fakes() {
   return { calls, runner, geocoder };
 }
 
-function ffFor(households: FfHousehold[], seen: string[] = []): Pick<FfClient, "listHouseholds" | "getState" | "putRecommendations" | "recordRun"> {
+function ffFor(households: FfHousehold[], seen: string[] = []): Pick<FfClient, "listHouseholds" | "getState" | "putRecommendations" | "recordRun" | "withdraw"> {
   return {
     listHouseholds: async () => {
       seen.push("list");
@@ -108,6 +108,7 @@ function ffFor(households: FfHousehold[], seen: string[] = []): Pick<FfClient, "
     },
     putRecommendations: async (_id, body) => ({ created: body.recommendations.length, updated: 0, unchanged: 0, ids: [], changed: [] }),
     recordRun: async () => ({ lastRunId: "r", lastPublishedAt: nowIso, lastRun: null }),
+    withdraw: async () => ({ deleted: true }),
   };
 }
 
