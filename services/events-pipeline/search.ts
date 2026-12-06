@@ -128,6 +128,7 @@ export function planSearchTasks(input: PlanInput): SearchTask[] {
     { w: "near", g: closeG },
     { w: "near", g: adultsG },
     { w: "near", g: familyG },
+    { w: "far", g: familyG },
     { w: "focus", g: specificGroups[0] },
     { w: "focus", g: specificGroups[1] },
     { w: "near", g: g0 },

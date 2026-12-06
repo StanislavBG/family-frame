@@ -329,7 +329,7 @@ test("classes skip day and category caps, use own window counter, and are not co
   const names = ["Pottery", "Violin", "Chess", "Ballet", "Karate", "Painting", "Swimming", "Coding", "Origami", "Singing"];
   const classes = names.map((n) => cls(3, `${n}x${n.length}${n}`));
   const normal = [0, 1, 2].map((i) => ev(3, { category: EVENT_CATEGORIES[i] }));
-  const r = rankForHousehold(input([...classes, ...normal]));
+  const r = rankForHousehold(input([...classes, ...normal], { household: { ...input([]).household, memberAges: [40, 38] } }));
   const picked = r.picks.filter((p) => p.isClass);
   assert.equal(picked.length, 8);
   assert.ok(picked.every((p) => p.matchReasons.includes("A class you can sign up for")));
@@ -339,9 +339,24 @@ test("classes skip day and category caps, use own window counter, and are not co
 
 test("later classes are capped by maxClassLater", () => {
   const r = rankForHousehold(
-    input(["Aa", "Bb", "Cc", "Dd", "Ee", "Ff"].map((n, i) => cls(30, `${n}${i}${n}${n}`))),
+    input(["Aa", "Bb", "Cc", "Dd", "Ee", "Ff"].map((n, i) => cls(30, `${n}${i}${n}${n}`)), { household: { ...input([]).household, memberAges: [40, 38] } }),
   );
   assert.equal(r.picks.length, 4);
+});
+
+test("class caps: 12 focus / 8 later with a 2-12 child ahead, 8 for adults-only, explicit limits win", () => {
+  const names = Array.from({ length: 14 }, (_, i) => String.fromCharCode(65 + i).repeat(3) + "x" + String.fromCharCode(97 + i).repeat(4));
+  const focusCls = names.map((n) => cls(3, n));
+  const hh = (ages: number[]) => ({ ...input([]).household, memberAges: ages });
+  const count = (r: ReturnType<typeof rankForHousehold>) => r.picks.filter((p) => p.isClass).length;
+  assert.equal(count(rankForHousehold(input(focusCls, { household: hh([40, 3, 45]) }))), 12);
+  assert.equal(count(rankForHousehold(input(focusCls, { household: hh([40, 45]) }))), 8);
+  assert.equal(count(rankForHousehold(input(focusCls, { household: { ...hh([40, 1, 45]), memberAgesAhead: [40, 2, 45] } }))), 12);
+  assert.equal(count(rankForHousehold(input(focusCls, { household: hh([40, 3, 45]), limits: { maxClassFocus: 5 } }))), 5);
+  const laterCls = names.map((n) => cls(30, n));
+  assert.equal(count(rankForHousehold(input(laterCls, { household: hh([40, 3, 45]) }))), 8);
+  assert.equal(count(rankForHousehold(input(laterCls, { household: hh([40, 45]) }))), 4);
+  assert.equal(count(rankForHousehold(input(laterCls, { household: hh([40, 3, 45]), limits: { maxClassLater: 2 } }))), 2);
 });
 
 test("known classes do not count toward perDay and count toward the class pool", () => {

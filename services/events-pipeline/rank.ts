@@ -273,8 +273,9 @@ export function rankForHousehold(input: RankInput): RankResult {
   const laterCloseExtraPerDay = input.limits?.laterCloseExtraPerDay ?? 1;
   const maxCloseFocus = input.limits?.maxCloseFocus ?? 28;
   const maxCloseLater = input.limits?.maxCloseLater ?? 15;
-  const maxClassFocus = input.limits?.maxClassFocus ?? 8;
-  const maxClassLater = input.limits?.maxClassLater ?? 4;
+  const youngKid = (input.household.memberAgesAhead ?? input.household.memberAges).some((a) => a >= 2 && a <= 12);
+  const maxClassFocus = input.limits?.maxClassFocus ?? (youngKid ? 12 : 8);
+  const maxClassLater = input.limits?.maxClassLater ?? (youngKid ? 8 : 4);
   const maxActiveClasses = input.limits?.maxActiveClasses ?? 40;
   const { preferences: prefs, learned, memberAges } = household;
   const nowMs = now.getTime();

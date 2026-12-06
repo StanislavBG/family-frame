@@ -241,15 +241,26 @@ test("classes-adults and classes-family follow close-to-home; family needs a mem
   assert.deepEqual(noKids.filter((t) => t.categoryKey === CLASSES_ADULTS_KEY).map((t) => t.windowKey), ["focus", "near"]);
   const tasks = plan({ households: [household({}, {}, [35, 17])] });
   const family = tasks.filter((t) => t.categoryKey === CLASSES_FAMILY_KEY);
-  assert.deepEqual(family.map((t) => t.windowKey), ["focus", "near"]);
+  assert.deepEqual(family.map((t) => t.windowKey), ["focus", "near", "far"]);
   assert.deepEqual(family[0].categories, [...EVENT_CATEGORIES]);
   assert.equal(plan({ households: [household({}, {}, [3])] }).length, 17);
+});
+
+test("far classes-family task follows near classes-family with kids, absent without; maxTasks caps total", () => {
+  const ids = (ts: SearchTask[]) => ts.map((t) => `${t.windowKey}|${t.categoryKey}`);
+  const kids = ids(plan({ households: [household({}, {}, [40, 3, 45])] }));
+  assert.equal(kids.indexOf("far|classes-family"), kids.indexOf("near|classes-family") + 1);
+  assert.ok(!ids(plan({ households: [household({}, {}, [40, 45])] })).includes("far|classes-family"));
+  for (const maxTasks of [1, 5, 8, 9, 17, 30]) {
+    assert.ok(plan({ households: [household({}, {}, [40, 3, 45])], maxTasks }).length <= maxTasks);
+  }
 });
 
 test("class tasks run 30 days from their window start", () => {
   const tasks = plan({ households: [household({}, {}, [3])], maxTasks: 20 });
   for (const t of tasks.filter((x) => x.categoryKey === CLASSES_ADULTS_KEY || x.categoryKey === CLASSES_FAMILY_KEY)) {
     if (t.windowKey === "focus") assert.deepEqual([t.fromDate, t.toDate], ["2026-10-10", "2026-11-09"]);
+    else if (t.windowKey === "far") assert.deepEqual([t.fromDate, t.toDate], ["2026-11-25", "2026-12-25"]);
     else assert.deepEqual([t.fromDate, t.toDate], ["2026-10-25", "2026-11-24"]);
   }
   const far = plan({ households: [household({}, {}, [3])], maxTasks: 20 }).find((t) => t.categoryKey === CLOSE_CATEGORY_KEY && t.windowKey === "focus")!;
