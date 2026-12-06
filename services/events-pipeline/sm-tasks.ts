@@ -86,8 +86,9 @@ export interface SmClientOptions {
 }
 
 /**
- * Discovery + one re-read: a missing/unreadable admin-api.json, or a connection error / 401
- * that persists after re-reading the file (the token changes at every app boot), is "unreachable".
+ * Discovery + one re-read: a missing/unreadable admin-api.json, or a connection error that persists
+ * after re-reading the file, is "unreachable". A 401 triggers the same re-read (the token changes at
+ * every app boot); a 401 that persists is returned as SM's reply (-> 'failed'), never a direct fallback.
  */
 export function createSmClient(opts: SmClientOptions = {}): SmTransport {
   const path = opts.adminApiPath ?? defaultAdminApiPath();

@@ -27,7 +27,7 @@ Local services (Events pipeline, mail intake) live in `services/`.
   exposed through household connections.
 - The street address lives only at `householdProfiles/<uid>`; LLM prompts never
   contain addresses, names or birthdays.
-- Every `claude -p` call pins `--model` (`services/events-pipeline/haiku.ts`).
+- Every `claude -p` call pins `--model` (`services/events-pipeline/haiku.ts`); code drives, the model only writes or judges ([docs/llm-calls.md](docs/llm-calls.md)).
 - The files in `.claude/rules/` load when you touch matching files.
 
 ## Where to look
@@ -42,6 +42,7 @@ Local services (Events pipeline, mail intake) live in `services/`.
 | Events | [docs/events.md](docs/events.md), [.claude/rules/events.md](.claude/rules/events.md) |
 | Running the Events pipeline | [services/events-pipeline/README.md](services/events-pipeline/README.md) |
 | Running the mail intake | [services/mail-intake/README.md](services/mail-intake/README.md) |
+| LLM calls, RULE-17 exception list | [docs/llm-calls.md](docs/llm-calls.md) |
 | Household email | [docs/household-email.md](docs/household-email.md), [.claude/rules/household-email.md](.claude/rules/household-email.md) |
 | Env vars, local dev, deploy | [docs/operations.md](docs/operations.md) |
 | Release procedure | [docs/releasing.md](docs/releasing.md) |
