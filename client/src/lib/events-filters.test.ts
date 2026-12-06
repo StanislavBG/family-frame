@@ -8,6 +8,10 @@ import {
   dayAllowed,
   isTripKind,
   kindCounts,
+  matchesSearch,
+  responseCounts,
+  applyQuickPick,
+  whenHint,
   matchesFilters,
   parseBrowse,
   topicOptions,
@@ -40,7 +44,7 @@ describe("labels", () => {
   it("are exact", () => {
     const l = (k: keyof typeof FILTER_LABELS) => FILTER_LABELS[k].map((x) => x.label);
     expect(l("response")).toEqual(["All open", "New", "Interested", "Going", "Not for us"]);
-    expect(l("when")).toEqual(["Any day", "This weekend", "Sat & Sun"]);
+    expect(l("when")).toEqual(["Any day", "Today", "This weekend", "Next 7 days", "Sat & Sun", "Pick dates…"]);
     expect(l("kind")).toEqual(["Everything", "Classes & sign-ups", "Half-day outings", "Day trips", "Weekend getaways"]);
     expect(l("distance")).toEqual(["Any distance", "Close to home", "Nearby"]);
     expect(l("cost")).toEqual(["Any price", "Free", "Paid / Ticketed"]);
@@ -186,5 +190,77 @@ describe("parseBrowse", () => {
   it("keeps a valid category", () => {
     expect(parseBrowse({ filters: { category: "other" } }).filters.category).toBe("other");
     expect(parseBrowse({ filters: { category: "arts-culture" } }).filters.category).toBe("arts-culture");
+  });
+});
+
+describe("browse model v2", () => {
+  const SAT = "2026-12-05";
+  const SUN = "2026-12-06";
+  it("Today allows only today (Saturday and Sunday)", () => {
+    expect([SAT, SUN].map(dayAllowed("today", SAT))).toEqual([true, false]);
+    expect(["2026-12-05", SUN].map(dayAllowed("today", SUN))).toEqual([false, true]);
+  });
+  it("This weekend on Saturday is Sat+Sun, on Sunday only Sunday", () => {
+    expect([SAT, SUN, "2026-12-07"].map(dayAllowed("this-weekend", SAT))).toEqual([true, true, false]);
+    expect([SAT, SUN, "2026-12-07"].map(dayAllowed("this-weekend", SUN))).toEqual([false, true, false]);
+  });
+  it("Next 7 days is today..today+6", () => {
+    const ok = dayAllowed("next-7", SAT);
+    expect(["2026-12-04", SAT, "2026-12-11", "2026-12-12"].map(ok)).toEqual([false, true, true, false]);
+  });
+  it("Pick dates is inclusive; null range allows all", () => {
+    const ok = dayAllowed("range", SAT, { from: "2026-12-08", to: "2026-12-12" });
+    expect(["2026-12-07", "2026-12-08", "2026-12-12", "2026-12-13"].map(ok)).toEqual([false, true, true, false]);
+    expect(dayAllowed("range", SAT, null)("2027-01-01")).toBe(true);
+  });
+  it("parseBrowse rejects bad ranges and falls back to any", () => {
+    const p = (range: unknown) => parseBrowse({ filters: { when: "range", range } }).filters;
+    expect(p({ from: "2026-02-30", to: "2026-03-01" })).toMatchObject({ when: "any", range: null });
+    expect(p({ from: "2026-12-12", to: "2026-12-08" })).toMatchObject({ when: "any", range: null });
+    expect(p({ from: "2026-12-08", to: "2026-12-12" })).toMatchObject({ when: "range", range: { from: "2026-12-08", to: "2026-12-12" } });
+    expect(parseBrowse({ filters: { when: "today" } }).filters).toMatchObject({ search: "", range: null, when: "today" });
+    expect(parseBrowse({ filters: { search: `  ${"x".repeat(200)} ` } }).filters.search).toHaveLength(100);
+  });
+  it("a past or far range matches no dated events but keeps trip ideas", () => {
+    const past = parseBrowse({ filters: { when: "range", range: { from: "2025-01-01", to: "2025-01-31" } } }).filters;
+    expect(past.when).toBe("range");
+    expect(matchesFilters(mk("a"), past, ctx)).toBe(false);
+    const far = { ...past, range: { from: "2027-12-01", to: "2027-12-31" } };
+    expect(matchesFilters(mk("a"), far, ctx)).toBe(false);
+    const trip = mk("t", { rec: { trip: { type: "day-trip" } } });
+    expect(matchesFilters(trip, past, ctx)).toBe(true);
+  });
+  it("search is accent-insensitive, multi-token, and counted", () => {
+    const item = mk("s", { event: { title: "Café Story time", location: { ...SAMPLE_EVENT.location, venueName: "Main Library", city: "Zürich" } } });
+    expect(matchesSearch(item, "cafe zurich")).toBe(true);
+    expect(matchesSearch(item, "CAFÉ library")).toBe(true);
+    expect(matchesSearch(item, "cafe paris")).toBe(false);
+    expect(matchesSearch(item, "   ")).toBe(true);
+    expect(matchesFilters(item, { ...DEFAULT_FILTERS, search: "zuri" }, ctx)).toBe(true);
+    expect(matchesFilters(item, { ...DEFAULT_FILTERS, search: "nope" }, ctx)).toBe(false);
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, search: "x" })).toBe(1);
+  });
+  it("responseCounts ignores the response filter but honours others", () => {
+    const items = [mk("a", { response: "new" }), mk("b", { response: "going" }), mk("c", { response: "dismissed" }), mk("d", { response: "interested", event: { title: "Other" } })];
+    const counts = responseCounts(items, { ...DEFAULT_FILTERS, response: "going", search: "story" }, ctx);
+    expect(counts).toEqual({ active: 2, new: 1, interested: 0, going: 1, hidden: 1 });
+  });
+  it("applyQuickPick merges patches; unknown id is a no-op", () => {
+    expect(applyQuickPick(DEFAULT_FILTERS, "free-weekend")).toMatchObject({ when: "this-weekend", cost: "free" });
+    expect(applyQuickPick(DEFAULT_FILTERS, "close-today")).toMatchObject({ when: "today", distance: "close" });
+    expect(applyQuickPick(DEFAULT_FILTERS, "classes")).toMatchObject({ kind: "classes" });
+    expect(applyQuickPick(DEFAULT_FILTERS, "little-ones")).toMatchObject({ category: "baby-toddler" });
+    expect(applyQuickPick(DEFAULT_FILTERS, "nope")).toBe(DEFAULT_FILTERS);
+  });
+  it("whenHint covers every case", () => {
+    expect(whenHint("today", SAT, null)).toBe("Sat, Dec 5");
+    expect(whenHint("this-weekend", SAT, null)).toBe("Sat Dec 5 and Sun Dec 6");
+    expect(whenHint("this-weekend", "2026-12-02", null)).toBe("Sat Dec 5 and Sun Dec 6");
+    expect(whenHint("this-weekend", SUN, null)).toBe("Sun Dec 6");
+    expect(whenHint("next-7", SAT, null)).toBe("Through Fri, Dec 11");
+    expect(whenHint("weekends", SAT, null)).toBe("Every Saturday and Sunday");
+    expect(whenHint("any", SAT, null)).toBe("Everything coming up");
+    expect(whenHint("range", SAT, null)).toBe("Choose a range on a calendar");
+    expect(whenHint("range", SAT, { from: "2026-12-08", to: "2026-12-12" })).toBe("Dec 8 – Dec 12");
   });
 });

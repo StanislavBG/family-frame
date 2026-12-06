@@ -6,7 +6,11 @@ import { dayWindows } from "@shared/events-visit";
 import { isPaidOrTicketed, isTripIdea, matchesTripFilter, type EventItem } from "./events";
 
 export type ResponseFilter = "active" | "new" | "interested" | "going" | "hidden";
-export type WhenFilter = "any" | "this-weekend" | "weekends";
+export type WhenFilter = "any" | "today" | "this-weekend" | "next-7" | "weekends" | "range";
+export interface DateRange {
+  from: string;
+  to: string;
+}
 export type KindFilter = "all" | "classes" | "half-day" | "day-trip" | "weekend";
 export type DistanceFilter = "any" | "close" | "local";
 export type CostFilter = "any" | "free" | "paid";
@@ -19,6 +23,8 @@ export interface EventFilters {
   cost: CostFilter;
   category: EventCategory | null;
   people: string[];
+  search: string;
+  range: DateRange | null;
 }
 
 export const DEFAULT_FILTERS: EventFilters = {
@@ -29,6 +35,8 @@ export const DEFAULT_FILTERS: EventFilters = {
   cost: "any",
   category: null,
   people: [],
+  search: "",
+  range: null,
 };
 
 export const FILTER_LABELS = {
@@ -41,8 +49,11 @@ export const FILTER_LABELS = {
   ],
   when: [
     { id: "any", label: "Any day" },
+    { id: "today", label: "Today" },
     { id: "this-weekend", label: "This weekend" },
+    { id: "next-7", label: "Next 7 days" },
     { id: "weekends", label: "Sat & Sun" },
+    { id: "range", label: "Pick dates…" },
   ],
   kind: [
     { id: "all", label: "Everything" },
@@ -102,16 +113,24 @@ export function parseBrowse(raw: unknown): EventsBrowse {
   const people = Array.isArray(f.people)
     ? Array.from(new Set(f.people.filter((p): p is string => typeof p === "string" && p !== ""))).slice(0, 50)
     : [];
+  const rr = f.range && typeof f.range === "object" ? (f.range as Record<string, unknown>) : {};
+  const from = parseDate(rr.from);
+  const to = parseDate(rr.to);
+  const range = from && to && from <= to ? { from, to } : null;
+  const parsedWhen = pick(f.when, ids(FILTER_LABELS.when), DEFAULT_FILTERS.when);
+  const search = typeof f.search === "string" ? f.search.trim().slice(0, 100).trim() : "";
   return {
     view: o.view === "month" ? "month" : "agenda",
     filters: {
       response: pick(f.response, ids(FILTER_LABELS.response), DEFAULT_FILTERS.response),
-      when: pick(f.when, ids(FILTER_LABELS.when), DEFAULT_FILTERS.when),
+      when: parsedWhen === "range" && !range ? "any" : parsedWhen,
       kind: pick(f.kind, ids(FILTER_LABELS.kind), DEFAULT_FILTERS.kind),
       distance: pick(f.distance, ids(FILTER_LABELS.distance), DEFAULT_FILTERS.distance),
       cost: pick(f.cost, ids(FILTER_LABELS.cost), DEFAULT_FILTERS.cost),
       category: pick(f.category, EVENT_CATEGORIES, "other") === f.category ? (f.category as EventCategory) : null,
       people,
+      search,
+      range,
     },
     selectedDate: parseDate(o.selectedDate),
     month: parseDate(o.month),
@@ -130,6 +149,7 @@ export function activeFilterCount(filters: EventFilters): number {
     filters.cost !== d.cost,
     filters.category !== d.category,
     filters.people.length > 0,
+    filters.search.trim() !== "",
   ].filter(Boolean).length;
 }
 
@@ -140,8 +160,21 @@ function addDaysIso(iso: string, n: number): string {
 }
 
 /** Date predicate for a When choice. */
-export function dayAllowed(when: WhenFilter, todayIso: string): (date: string) => boolean {
+export function dayAllowed(
+  when: WhenFilter,
+  todayIso: string,
+  range?: DateRange | null,
+): (date: string) => boolean {
   if (when === "any") return () => true;
+  if (when === "today") return (date) => date === todayIso;
+  if (when === "next-7") {
+    const end = addDaysIso(todayIso, 6);
+    return (date) => date >= todayIso && date <= end;
+  }
+  if (when === "range") {
+    if (!range) return () => true;
+    return (date) => date >= range.from && date <= range.to;
+  }
   const dow = new Date(`${todayIso}T00:00:00Z`).getUTCDay(); // 0 = Sunday
   if (when === "weekends") return (date) => {
     const w = new Date(`${date}T00:00:00Z`).getUTCDay();
@@ -161,9 +194,9 @@ function matchesResponse(item: EventItem, filter: ResponseFilter): boolean {
   return item.response === filter;
 }
 
-function matchesWhen(item: EventItem, when: WhenFilter, today: string): boolean {
+function matchesWhen(item: EventItem, when: WhenFilter, today: string, range: DateRange | null): boolean {
   if (when === "any" || isTripIdea(item)) return true;
-  const ok = dayAllowed(when, today);
+  const ok = dayAllowed(when, today, range);
   return dayWindows(item.event, { from: today, maxDays: 120 }).some((w) => ok(w.date));
 }
 
@@ -180,9 +213,30 @@ export function isTripKind(kind: KindFilter): boolean {
   return kind === "half-day" || kind === "day-trip" || kind === "weekend";
 }
 
+const fold = (s: string): string => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Every whitespace-separated token appears (case- and accent-insensitively) in the item's text fields. */
+export function matchesSearch(item: EventItem, query: string): boolean {
+  const tokens = fold(query).split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+  const e = item.event as unknown as {
+    title?: string;
+    summary?: string;
+    location?: { venueName?: string; city?: string };
+    organizer?: { name?: string };
+  };
+  const hay = fold(
+    [e.title, e.summary, e.location?.venueName, e.location?.city, e.organizer?.name]
+      .filter((x): x is string => typeof x === "string")
+      .join("\n"),
+  );
+  return tokens.every((t) => hay.includes(t));
+}
+
 function matchesGroups(item: EventItem, f: EventFilters, ctx: FilterContext, skipKind: boolean): boolean {
   if (!matchesResponse(item, f.response)) return false;
-  if (!matchesWhen(item, f.when, ctx.today)) return false;
+  if (!matchesWhen(item, f.when, ctx.today, f.range)) return false;
+  if (!matchesSearch(item, f.search)) return false;
   if (!skipKind && !matchesKind(item, f.kind)) return false;
   if (f.distance !== "any" && !matchesTripFilter(item, f.distance)) return false;
   if (f.cost === "free" && !item.event.cost.isFree) return false;
@@ -221,4 +275,75 @@ export function topicOptions(items: EventItem[]): EventCategory[] {
   const used = new Set(items.map((i) => i.event.category));
   const ordered = EVENT_CATEGORIES.filter((c) => c !== "other" && used.has(c));
   return used.has("other") ? [...ordered, "other"] : ordered;
+}
+
+/** Counts for the Show group, honouring every other group (search included). */
+export function responseCounts(
+  items: EventItem[],
+  filters: EventFilters,
+  ctx: FilterContext,
+): Record<ResponseFilter, number> {
+  const counts: Record<ResponseFilter, number> = { active: 0, new: 0, interested: 0, going: 0, hidden: 0 };
+  const responses = ids(FILTER_LABELS.response);
+  for (const item of items) {
+    if (item.withdrawn || !isUpcoming(item, ctx.today)) continue;
+    for (const response of responses) if (matchesGroups(item, { ...filters, response }, ctx, false)) counts[response]++;
+  }
+  return counts;
+}
+
+export type QuickPickId = "free-weekend" | "close-today" | "classes" | "little-ones";
+
+export const QUICK_PICKS: readonly { id: QuickPickId; name: string; hint: string; patch: Partial<EventFilters> }[] = [
+  { id: "free-weekend", name: "Free this weekend", hint: "When: This weekend · Cost: Free", patch: { when: "this-weekend", cost: "free" } },
+  { id: "close-today", name: "Close to home today", hint: "When: Today · How far: Close to home", patch: { when: "today", distance: "close" } },
+  { id: "classes", name: "Classes to book", hint: "What: Classes & sign-ups", patch: { kind: "classes" } },
+  { id: "little-ones", name: "Little ones", hint: "Topic: Baby & toddler", patch: { category: "baby-toddler" as EventCategory } },
+];
+
+export function applyQuickPick(filters: EventFilters, id: string): EventFilters {
+  const p = QUICK_PICKS.find((q) => q.id === id);
+  return p ? { ...filters, ...p.patch } : filters;
+}
+
+const DATE_FMT = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+
+function dateParts(iso: string): { weekday: string; month: string; day: string } {
+  const parts = DATE_FMT.formatToParts(new Date(`${iso}T00:00:00Z`));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return { weekday: get("weekday"), month: get("month"), day: get("day") };
+}
+
+/** One-line explanation of a When choice. */
+export function whenHint(id: WhenFilter, todayIso: string, range: DateRange | null): string {
+  const full = (iso: string) => {
+    const p = dateParts(iso);
+    return `${p.weekday}, ${p.month} ${p.day}`;
+  };
+  const plain = (iso: string) => {
+    const p = dateParts(iso);
+    return `${p.weekday} ${p.month} ${p.day}`;
+  };
+  const md = (iso: string) => {
+    const p = dateParts(iso);
+    return `${p.month} ${p.day}`;
+  };
+  switch (id) {
+    case "today":
+      return full(todayIso);
+    case "this-weekend": {
+      const dow = new Date(`${todayIso}T00:00:00Z`).getUTCDay();
+      if (dow === 0) return plain(todayIso);
+      const sat = dow === 6 ? todayIso : addDaysIso(todayIso, 6 - dow);
+      return `${plain(sat)} and ${plain(addDaysIso(sat, 1))}`;
+    }
+    case "next-7":
+      return `Through ${full(addDaysIso(todayIso, 6))}`;
+    case "weekends":
+      return "Every Saturday and Sunday";
+    case "range":
+      return range ? `${md(range.from)} – ${md(range.to)}` : "Choose a range on a calendar";
+    default:
+      return "Everything coming up";
+  }
 }
