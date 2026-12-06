@@ -1,13 +1,20 @@
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "net";
+import type { Server } from "http";
 import { registerMapTileRoutes } from "./map-tiles";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const auth = { "x-clerk-user-id": "u1" };
 
 type Call = { url: string; init: any };
+
+// Always close every test server, even when an assertion throws, so a failure cannot hang the runner.
+const servers: Server[] = [];
+afterEach(() => {
+  for (const s of servers.splice(0)) { s.closeAllConnections(); s.close(); }
+});
 
 async function harness(opts: { respond?: (url: string) => Promise<Response> | Response; now?: () => number } = {}) {
   const calls: Call[] = [];
@@ -16,10 +23,18 @@ async function harness(opts: { respond?: (url: string) => Promise<Response> | Re
     return opts.respond ? opts.respond(String(url)) : new Response(PNG, { status: 200 });
   }) as typeof fetch;
   const app = express();
+  let arrived = 0;
+  app.use((_req, _res, next) => { arrived++; next(); });
   registerMapTileRoutes(app, { fetch: fakeFetch, now: opts.now });
   const server = app.listen(0);
+  servers.push(server);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { calls, base, close: () => server.close() };
+  // Wait (bounded) until n requests reached the route, instead of a fixed sleep that races under load.
+  const arrivals = async (n: number) => {
+    for (let i = 0; i < 200 && arrived < n; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(arrived, n, "requests did not reach the route in time");
+  };
+  return { calls, base, arrivals, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
 test("401 without the auth header, no upstream fetch", async () => {
@@ -89,7 +104,7 @@ test("concurrent requests share one fetch", async () => {
   const gate = new Promise<void>((r) => (release = r));
   const h = await harness({ respond: async () => (await gate, new Response(PNG, { status: 200 })) });
   const ps = [1, 2, 3].map(() => fetch(`${h.base}/api/map-tiles/2/1/1.png`, { headers: auth }));
-  await new Promise((r) => setTimeout(r, 50));
+  await h.arrivals(3);
   release();
   const rs = await Promise.all(ps);
   assert.deepEqual(rs.map((r) => r.status), [200, 200, 200]);
@@ -108,7 +123,7 @@ test("concurrent waiters on a failing fetch all get 502; later request refetches
     },
   });
   const ps = [1, 2, 3].map(() => fetch(`${h.base}/api/map-tiles/2/1/2.png`, { headers: auth }));
-  await new Promise((r) => setTimeout(r, 50));
+  await h.arrivals(3);
   release();
   const rs = await Promise.all(ps);
   assert.deepEqual(rs.map((r) => r.status), [502, 502, 502]);
