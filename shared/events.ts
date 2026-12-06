@@ -172,7 +172,7 @@ const locationSchema = z
   .strict();
 
 export const ADMISSION_KINDS = ["free", "donation", "paid-entry", "ticketed"] as const;
-export const TRIP_TYPES = ["local", "day-trip", "weekend"] as const;
+export const TRIP_TYPES = ["local", "half-day", "day-trip", "weekend"] as const;
 export type TripType = (typeof TRIP_TYPES)[number];
 
 const costSchema = z
@@ -298,7 +298,7 @@ const tripLodgingSchema = z
 
 export const tripSchema = z
   .object({
-    type: z.enum(["day-trip", "weekend"]),
+    type: z.enum(["half-day", "day-trip", "weekend"]),
     driveMinutes: z.number().int().min(0).max(600),
     nights: z.number().int().min(0).max(2),
     itinerary: z
@@ -323,6 +323,9 @@ export const tripSchema = z
     } else {
       if (t.nights !== 0) ctx.addIssue({ code: "custom", path: ["nights"], message: "Day trips have 0 nights" });
       if (t.lodging.length > 0) ctx.addIssue({ code: "custom", path: ["lodging"], message: "Day trips have no lodging" });
+      if (t.type === "half-day" && t.itinerary.length !== 1) {
+        ctx.addIssue({ code: "custom", path: ["itinerary"], message: "Half-day outings have one itinerary day" });
+      }
     }
   });
 export type Trip = z.infer<typeof tripSchema>;
@@ -362,6 +365,7 @@ export const eventPreferencesSchema = z
     likedCategories: z.array(z.enum(EVENT_CATEGORIES)).default([]),
     avoidedCategories: z.array(z.enum(EVENT_CATEGORIES)).default([]),
     maxDistanceKm: z.number().min(1).max(300).default(30),
+    everydayAvoidPlaces: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
     budget: z.enum(["free", "low", "any"]).default("any"),
     preferredDays: z.array(z.enum(["weekday", "weekend"])).default([]),
     preferredTimes: z.array(z.enum(["morning", "afternoon", "evening"])).default([]),

@@ -235,7 +235,7 @@ describe("formatClock", () => {
 });
 
 describe("trip helpers", () => {
-  const trip = (type: "day-trip" | "weekend", driveMinutes: number, nights: number) =>
+  const trip = (type: "half-day" | "day-trip" | "weekend", driveMinutes: number, nights: number) =>
     ({ type, driveMinutes, nights }) as never;
   it("isTripIdea checks rec.trip", () => {
     expect(isTripIdea({ rec: { trip: trip("day-trip", 60, 0) } })).toBe(true);
@@ -271,6 +271,8 @@ describe("trip helpers", () => {
     expect(tripBadge({ rec: { trip: trip("weekend", 130, 2) } })).toBe("Weekend \u00b7 2 nights \u00b7 about 2 h 15 min drive");
     expect(tripBadge({ rec: { tripType: "day-trip", driveMinutes: 30 } })).toBe("Day trip \u00b7 about 30 min drive");
     expect(tripBadge({ rec: {} })).toBe("");
+    expect(tripBadge({ rec: { trip: trip("half-day", 40, 0) } })).toBe("Half-day outing \u00b7 about 40 min drive");
+    expect(tripBadge({ rec: { tripType: "half-day", driveMinutes: 25 } })).toBe("Half-day outing \u00b7 about 25 min drive");
   });
 });
 

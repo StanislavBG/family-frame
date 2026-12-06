@@ -167,3 +167,20 @@ test("preference trip and ticket defaults", () => {
   assert.equal(EVENTS_LIMITS.maxActiveTrips, 3);
   assert.equal(eventPreferencesSchema.safeParse({ maxTicketPrice: 6000 }).success, false);
 });
+
+test("everydayAvoidPlaces default and max", () => {
+  assert.deepEqual(eventPreferencesSchema.parse({}).everydayAvoidPlaces, []);
+  assert.deepEqual(eventPreferencesSchema.parse({ everydayAvoidPlaces: [" Seattle "] }).everydayAvoidPlaces, ["Seattle"]);
+  const many = Array.from({ length: 21 }, (_, i) => `City ${i}`);
+  assert.equal(eventPreferencesSchema.safeParse({ everydayAvoidPlaces: many }).success, false);
+});
+
+test("half-day trips", () => {
+  const halfDay = () => ({ ...dayTrip(), type: "half-day", driveMinutes: 30 });
+  assert.equal(recommendationInputSchema.safeParse(tripRec(halfDay(), "half-day")).success, true);
+  assert.equal(recommendationInputSchema.safeParse(tripRec(halfDay(), "day-trip")).success, false);
+  assert.equal(recommendationInputSchema.safeParse(tripRec({ ...halfDay(), lodging: [lodging()] }, "half-day")).success, false);
+  const twoDays = { ...halfDay(), itinerary: [...halfDay().itinerary, { label: "Day 2", items: [{ time: "09:00", title: "Park", kind: "drive" }] }] };
+  assert.equal(recommendationInputSchema.safeParse(tripRec(twoDays, "half-day")).success, false);
+  assert.equal(recommendationInputSchema.safeParse(tripRec({ ...halfDay(), nights: 1 }, "half-day")).success, false);
+});

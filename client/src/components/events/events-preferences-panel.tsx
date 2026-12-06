@@ -119,6 +119,7 @@ const EMPTY_PREFS: EventPreferences = {
   likedCategories: [],
   avoidedCategories: [],
   maxDistanceKm: 30,
+  everydayAvoidPlaces: [],
   budget: "any",
   preferredDays: [],
   preferredTimes: [],

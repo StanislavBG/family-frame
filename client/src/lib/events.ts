@@ -517,8 +517,8 @@ function formatDrive(minutes: number): string {
 export function tripBadge(item: { rec: { trip?: Trip; tripType?: TripType; driveMinutes?: number } }): string {
   const { trip, tripType, driveMinutes } = item.rec;
   const type = trip?.type ?? tripType;
-  if (type !== "day-trip" && type !== "weekend") return "";
-  const parts = [type === "weekend" ? "Weekend" : "Day trip"];
+  if (type !== "half-day" && type !== "day-trip" && type !== "weekend") return "";
+  const parts = [type === "weekend" ? "Weekend" : type === "half-day" ? "Half-day outing" : "Day trip"];
   if (type === "weekend" && trip) parts.push(`${trip.nights} ${trip.nights === 1 ? "night" : "nights"}`);
   const drive = trip?.driveMinutes ?? driveMinutes;
   if (drive !== undefined) parts.push(formatDrive(drive));
