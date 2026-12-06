@@ -165,47 +165,55 @@ Household profile (`shared/events-profile.ts`, `householdProfile(memberAges)`): 
 
 ## Browse model (filters and day view)
 
-Client-only; no API change. Logic is pure and unit-tested in `client/src/lib/events-filters.ts` (groups, defaults, `parseBrowse`, `matchesFilters`, `kindCounts`, `dayAllowed`); the bar is `components/events/events-filter-bar.tsx`, rendered by `pages/events.tsx`.
+Client-only; no API change. Logic is pure and unit-tested in `client/src/lib/events-filters.ts` (groups, defaults, `parseBrowse`, `matchesFilters`, `matchesSearch`, `kindCounts`, `responseCounts`, `dayAllowed`, `QUICK_PICKS`); the controls are `components/events/events-discovery-bar.tsx` and `components/events/events-header.tsx`, rendered by `pages/events.tsx`.
 
 Filter groups. Each group answers one question and the groups combine (all must match):
 
 | Group | Meaning | Choices |
 | --- | --- | --- |
+| Search | Free text | Every word must appear in the title, summary, venue, city or organizer; case- and accent-insensitive |
 | Show | The household's response | All open (default, hides not-interested and dismissed), New, Interested, Going, Not for us |
-| When | Days only | Any day, This weekend, Sat & Sun |
+| When | Days only | Any day, Today, This weekend, Next 7 days, Sat & Sun, Pick dates (a from–to range) |
 | What | Kind of thing only | Everything, Classes & sign-ups, Half-day outings, Day trips, Weekend getaways (with counts that honour the other groups) |
 | How far | Distance only | Any distance, Close to home (5 miles or same city), Nearby (under 45 minutes' drive) |
 | Cost | Price | Any price, Free, Paid / Ticketed |
 | Topic | `category` | All topics, then one per category in use |
-| Who | Household members | Everyone, or picked people (multi-select; shown only with 2 or more people); filters by the age fit of `audience` |
+| Who | Household members | Everyone or one person (single select; shown only with 2 or more people); filters by the age fit of `audience` |
 
 Rule: When means days, What means kind and How far means distance. Keep them apart: "Sat & Sun" is things that happen on those days (When), "Weekend getaways" is the trip idea (What), and "Close to home" is never a When or What choice. Trip ideas have no dates, so When does not filter them. A new filter must fit one of these meanings or become its own group.
 
-Browse state (view, filters, selected day, month, last open day) is one object kept per browser session under `ff.events.browse.v1` with `useSessionState` and rebuilt through `parseBrowse` (unknown values fall back field by field). Choosing a When option moves the selected day to the first matching day.
+Browse state (view, filters including search and the picked date range, selected day, month, last open day) is one object kept per browser session under `ff.events.browse.v1` with `useSessionState` and rebuilt through `parseBrowse` (unknown values fall back field by field; Pick dates without a valid range falls back to Any day). Choosing a When option moves the selected day to the first matching day.
 
-Day view. Route `/day/YYYY-MM-DD` inside the Events app (bad dates are rejected by `parseDayParam` and fall back to the overview). It is the full-page version of the month view day panel and lists that day's existing events grouped by Morning, Afternoon, Evening, Classes you can sign up for, and Open all day (`dayViewSections` in `client/src/lib/events-day.ts`), with a 7-day strip to jump across days (`dayStrip`). Component: `events-day-view.tsx`. Entry points:
+Discovery bar (`events-discovery-bar.tsx`). One row holds the search box and, with 2 or more people, the For picker (Everyone or one person). Below it are four pills, When, What, How far and Cost; each shows its current choice and is highlighted when not at its default. Tapping a pill opens one shared options panel under the row (Pick dates adds two date inputs); only one panel is open at a time. The row ends with "X of Y events" and Clear all, which resets every filter. The topic row under the bar is a scrolling list of topic chips (All topics, then one per category in use).
 
-- the "Day" view chip next to Agenda and Month (opens the selected day);
-- the day heading in the month view day panel (`events-day-panel.tsx`);
-- each day heading in the agenda;
+Show tabs (`events-header.tsx`). The Show group is a tab row above the list, each tab with its count; counts honour every other group, search included (`responseCounts`).
+
+Day view. Route `/day/YYYY-MM-DD` inside the Events app (bad dates are rejected by `parseDayParam` and fall back to the overview). It lists that day's existing events grouped by Morning, Afternoon, Evening, Classes you can sign up for, and Open all day (`dayViewSections` in `client/src/lib/events-day.ts`), with a week strip to jump across days (`dayStrip`). Component: `events-day-view.tsx`. Entry points:
+
+- the Day option of the Agenda | Month | Day switch (opens the selected day);
+- a day cell in the month grid;
+- each date heading in the agenda;
 - a bare `/day/YYYY-MM-DD` link.
 
 Back from an event page returns to the day it came from (`lastDay` in the browse state).
 
-Day counts and filters. Each day shows `formatDayCount` text, events and ongoing classes counted apart (for example "18 events · 8 classes", "1 event"; `dayCounts` in `events-day.ts`); the 7-day strip counts events only. Below 1280px (the `xl` breakpoint) the filter groups collapse behind a single Filters button (`Filters (n)` with the number of active filters) that expands them; while collapsed it shows a one-line summary of the active choices. From 1280px up the groups are always visible. Clear filters resets them.
+Day counts. Each day shows `formatDayCount` text, events and ongoing classes counted apart (for example "18 events · 8 classes", "1 event"; `dayCounts` in `events-day.ts`); the week strip counts events only.
 
-Classes. Helpers live in `shared/events-activity.ts` (`isClassOrLesson`, `needsSignUp`, `isSignUpActivity`, `isOngoingClass`, `signUpUrl`, `audienceGroup`, `suitsPeople`). A class with no dated session (`isOngoingClass`) is not an event on a specific date, so it stays off calendar days: the agenda, month cells and day strip counts leave it out. It appears in the "Classes you can sign up for" section of the day view and day panel, and in the classes shelf (`events-classes-shelf.tsx`, grouped For the kids / For grown-ups / For all of us, with the sign-up link). `splitClasses` in `pages/events.tsx` splits the visible items into calendar items and shelf items. Classes with dated sessions are ordinary events on those days. Choosing What = Classes & sign-ups shows every class or sign-up activity.
+Classes. Helpers live in `shared/events-activity.ts` (`isClassOrLesson`, `needsSignUp`, `isSignUpActivity`, `isOngoingClass`, `signUpUrl`, `audienceGroup`, `suitsPeople`). A class with no dated session (`isOngoingClass`) is not an event on a specific date, so it stays off calendar days: the agenda, month cells and day strip counts leave it out. It appears in the "Classes you can sign up for" section of the day view, and in the classes shelf (`events-classes-shelf.tsx`, grouped For the kids / For grown-ups / For all of us, with the sign-up link). `splitClasses` in `pages/events.tsx` splits the visible items into calendar items and shelf items. Classes with dated sessions are ordinary events on those days. Choosing What = Classes & sign-ups shows every class or sign-up activity.
 
 ## UI (layout, actions, tokens)
 
-Code: `pages/events.tsx` (overview), `components/events/` (`event-hero.tsx` event page, `event-actions.tsx` actions and feedback, `events-filter-bar.tsx`, `events-month.tsx`, `events-day-panel.tsx`, `events-day-view.tsx`, `events-classes-shelf.tsx`). Field names, enums and limits (`EVENT_CATEGORIES`, `EVENT_STATUSES`, `EVENTS_LIMITS`) live in `shared/events.ts`; display labels and tones live in `client/src/lib/events.ts`. Do not copy them here.
+Code: `pages/events.tsx` (overview), `components/events/` (`event-hero.tsx` event page, `event-actions.tsx` actions and feedback, `events-header.tsx`, `events-discovery-bar.tsx`, `events-agenda.tsx`, `events-month.tsx`, `events-day-view.tsx`, `events-day-card.tsx`, `events-interested-toggle.tsx`, `events-side-rail.tsx`, `events-classes-shelf.tsx`). Field names, enums and limits (`EVENT_CATEGORIES`, `EVENT_STATUSES`, `EVENTS_LIMITS`) live in `shared/events.ts`; display labels and tones live in `client/src/lib/events.ts`. Do not copy them here.
 
-Wall display layout (from 1024px, the `lg` breakpoint):
+Overview layout:
 
-- Month view is two columns: the month grid on the left and the selected day's panel (`EventsDayPanel`) on the right, 22rem wide (26rem from `xl`) and sticky.
-- Agenda view lays "Next 14 days" out in three columns, with the "Later" list below it as a grid (three columns, four from `xl`). The classes shelf and trip ideas sit above both.
+- Header (`events-header.tsx`): title, the new / going / changed counts, and an Agenda | Month | Day switch; the Show tabs sit under it.
+- Agenda (`events-agenda.tsx`): one list grouped by date (`agendaGroups` in `client/src/lib/events.ts`); each date heading opens that day's Day view.
+- Month (`events-month.tsx`): the month grid with previous and next month; tapping a day opens the Day view for that day.
+- Day view (`events-day-view.tsx`): previous and next day, then a week strip with previous and next week buttons. Each event is a card (`events-day-card.tsx`) with an Interested star, Sign up (when the event needs it) and Map (when it has a location).
+- Interested star (`events-interested-toggle.tsx`): one tap marks the event Interested. There is no un-interest here; once Interested or Going, the pressed star opens the event page, where the response can be changed.
+- Side rail (`events-side-rail.tsx`): a schematic places map (pins placed by venue on a plain box, with no map tiles and no home dot; tapping it opens a larger Places dialog), Quick picks (`QUICK_PICKS`, each applies a filter preset) and Your week. The main column and the rail sit in one wrapping row, so on narrow screens the rail wraps under the main column.
 - The event page (`EventHero`) has three columns from `lg`, with `EventActions` in the first, and scales the whole page to fit one wall screen with `useFitScale()` instead of scrolling. That rule ("Dashboard fits one wall screen": scale to fit, never drop sections) is owned by .claude/rules/people.md.
-- Below `lg` everything stacks in one column.
 
 Actions (`event-actions.tsx`):
 
@@ -213,8 +221,6 @@ Actions (`event-actions.tsx`):
 - Feedback is three pairs, one tap each: Relevant / Not relevant, Liked / Didn't like, More like this / Less like this.
 - Once every date of the event has passed (`isPast`), the feedback block is headed "Did you go? How was it?" instead of "How does this fit us?"; the same three pairs are shown.
 - Linked events show "On calendar · Shared/Private", the planned visit, and a Change plan button.
-
-Filter bar: below 1280px (`xl`) the groups collapse behind one `Filters (n)` button (n = active filters) with a one-line summary of the active choices while collapsed; from 1280px up the groups are always visible (details in the Browse model section above).
 
 Design tokens: the Satchel tokens from `client/src/components/person/satchel.tsx` (`SATCHEL_TONES`, `SERIF`, `SURFACE`, `LINE`, `MUTED`, `ToneChip`, `SectionLabel`, `DOW_TONES`); do not add a second palette. Colours are literal class strings with a `dark:` pair, and no information is hover-only (wall displays and phones have no hover).
 
