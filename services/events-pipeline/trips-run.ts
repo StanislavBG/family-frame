@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { EVENTS_LIMITS, eventPreferencesSchema } from "../../shared/events";
 import type { RecommendationInput } from "../../shared/events";
-import { deleteHousehold, listHouseholds as listLocalHouseholds, listPublishedForHousehold, recordRecommendation } from "./db";
+import { deleteHousehold, deleteRecommendation, listHouseholds as listLocalHouseholds, listPublishedForHousehold, recordRecommendation } from "./db";
 import type { EventsDb } from "./db";
 import type { FfClient } from "./ff-client";
 import type { HaikuRunner } from "./haiku";
@@ -23,7 +23,7 @@ export interface TripRunStats {
 
 export interface TripRunOptions {
   db: EventsDb;
-  ff: Pick<FfClient, "listHouseholds" | "getState" | "putRecommendations">;
+  ff: Pick<FfClient, "listHouseholds" | "getState" | "putRecommendations" | "withdraw">;
   runner: HaikuRunner;
   now: Date;
   runId: string;
@@ -52,14 +52,25 @@ function addDays(ymd: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function pickType(active: RecommendationInput[], lastType: TripKind | null): TripKind {
+/**
+ * Chooses the next trip kind. Half-day is offered only when the server publishes
+ * memberAgesAhead (a republished server). Missing kinds come first (half-day,
+ * weekend, day-trip); otherwise the lowest count wins, ties rotating from lastType.
+ */
+export function pickType(active: RecommendationInput[], lastType: TripKind | null, halfDaySupported = false): TripKind {
+  const kinds: TripKind[] = halfDaySupported ? ["half-day", "weekend", "day-trip"] : ["weekend", "day-trip"];
   const count = (t: TripKind) => active.filter((r) => r.trip?.type === t).length;
-  const weekend = count("weekend");
-  const day = count("day-trip");
-  if (weekend === 0) return "weekend";
-  if (day === 0) return "day-trip";
-  if (weekend !== day) return weekend < day ? "weekend" : "day-trip";
-  return lastType === "weekend" ? "day-trip" : "weekend";
+  const missing = kinds.find((k) => count(k) === 0);
+  if (missing) return missing;
+  const min = Math.min(...kinds.map(count));
+  const lowest = kinds.filter((k) => count(k) === min);
+  if (lowest.length === 1) return lowest[0];
+  const start = lastType ? kinds.indexOf(lastType) : -1;
+  for (let i = 1; i <= kinds.length; i++) {
+    const k = kinds[(start + i + kinds.length) % kinds.length];
+    if (lowest.includes(k)) return k;
+  }
+  return lowest[0];
 }
 
 export async function runTrips(opts: TripRunOptions): Promise<TripRunStats> {
@@ -124,10 +135,29 @@ export async function runTrips(opts: TripRunOptions): Promise<TripRunStats> {
       if (!publishedOk) continue;
       stats.active += active.length;
 
-      if (dryRun || !prefs.tripsEnabled || active.length >= EVENTS_LIMITS.maxActiveTrips) continue;
+      if (dryRun || !prefs.tripsEnabled) continue;
+
+      const halfDaySupported = Array.isArray(h.memberAgesAhead);
+      // Full pool: make room for a first half-day by replacing the oldest unanswered,
+      // calendar-unlinked trip of a kind holding two or more unanswered trips.
+      let replace: string | null = null;
+      if (active.length >= EVENTS_LIMITS.maxActiveTrips) {
+        if (!halfDaySupported || active.some((r) => r.trip?.type === "half-day")) continue;
+        const unanswered = (r: RecommendationInput) => {
+          const st = byEvent.get(r.event.id);
+          return !st || ((st.response === "none" || st.response === "") && !st.calendarLinked);
+        };
+        const open = active.filter(unanswered);
+        const kind = (["weekend", "day-trip"] as TripKind[]).find((k) => open.filter((r) => r.trip?.type === k).length >= 2);
+        if (!kind) continue;
+        replace = open.find((r) => r.trip?.type === kind)?.event.id ?? null;
+        if (!replace) continue;
+      }
 
       const row = local.get(h.householdId);
-      const type = pickType(active, trips.length ? ((trips[trips.length - 1].rec.trip?.type ?? null) as TripKind | null) : null);
+      const type: TripKind = replace
+        ? "half-day"
+        : pickType(active, trips.length ? ((trips[trips.length - 1].rec.trip?.type ?? null) as TripKind | null) : null, halfDaySupported);
       const planned = await planTrip(
         runner,
         {
@@ -138,6 +168,7 @@ export async function runTrips(opts: TripRunOptions): Promise<TripRunStats> {
           avoidedCategories: prefs.avoidedCategories,
           existingTripTitles: trips.map((t) => t.rec.event.title),
           maxTicketPrice: prefs.maxTicketPrice,
+          everydayAvoidPlaces: prefs.everydayAvoidPlaces,
         },
         {
           type,
@@ -171,6 +202,16 @@ export async function runTrips(opts: TripRunOptions): Promise<TripRunStats> {
       });
       stats.created += 1;
       stats.active += 1;
+      if (replace) {
+        const w = await ff.withdraw(h.householdId, replace);
+        if ("notSharing" in w) {
+          deleteHousehold(db, h.householdId);
+          continue;
+        }
+        deleteRecommendation(db, h.householdId, replace);
+        stats.retired += 1;
+        stats.active -= 1;
+      }
     } catch (e) {
       stats.failed += 1;
       console.error(`trips: household ${h.householdId} failed: ${errMsg(e)}`);

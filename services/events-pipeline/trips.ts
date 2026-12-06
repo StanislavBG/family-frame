@@ -10,7 +10,7 @@ import { eventIdFromFingerprint, fingerprint } from "./normalize";
 // city/region/country and member ages only, never a street address, coordinates,
 // names or birthdays.
 
-export type TripKind = "day-trip" | "weekend";
+export type TripKind = "half-day" | "day-trip" | "weekend";
 
 export interface TripPromptInput {
   type: TripKind;
@@ -20,6 +20,8 @@ export interface TripPromptInput {
   avoidedCategories: EventCategory[];
   existingTripTitles: string[];
   maxTicketPrice: number;
+  /** Places kept out of everyday suggestions; welcome as half-day destinations. */
+  everydayAvoidPlaces?: string[];
 }
 
 export interface TripParseContext {
@@ -32,7 +34,8 @@ const MAX_KNOWN_TRIPS = 20;
 const TRIP_MATCH_SCORE = 0.6;
 
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
-const driveLimit = (type: TripKind): number => (type === "weekend" ? TRIP_DRIVE_LIMITS.weekend : TRIP_DRIVE_LIMITS.dayTrip);
+const driveLimit = (type: TripKind): number =>
+  type === "weekend" ? TRIP_DRIVE_LIMITS.weekend : type === "half-day" ? TRIP_DRIVE_LIMITS.halfDay : TRIP_DRIVE_LIMITS.dayTrip;
 
 const str = (maxLength: number) => ({ type: "string", maxLength }) as const;
 
@@ -128,11 +131,19 @@ export function buildTripPrompt(input: TripPromptInput): string {
   const limit = driveLimit(input.type);
   const profile = householdProfile(input.memberAges).lines;
   const known = input.existingTripTitles.slice(0, MAX_KNOWN_TRIPS);
+  const avoid = (input.everydayAvoidPlaces ?? []).map(oneLine).filter(Boolean).slice(0, 20);
   const lines = [
     input.type === "weekend"
       ? `Research ONE weekend trip idea (1-2 nights) for a family living near ${place}.`
-      : `Research ONE day trip idea for a family living near ${place}.`,
-    `The destination must be under ${limit} minutes' drive from ${place}.`,
+      : input.type === "half-day"
+        ? `Research ONE half-day outing idea (3-5 hours: one activity area plus a meal or break) for a family living near ${place}.`
+        : `Research ONE day trip idea for a family living near ${place}.`,
+    input.type === "half-day"
+      ? `The destination must be within about ${limit} minutes' drive (under ${limit} minutes) from ${place}.`
+      : `The destination must be under ${limit} minutes' drive from ${place}.`,
+    ...(input.type === "half-day" && avoid.length > 0
+      ? [`These places are kept out of everyday suggestions but are welcome half-day destinations: ${avoid.join(", ")}.`]
+      : []),
     "",
     "Household profile:",
     ...profile.map((l) => `- ${oneLine(l)}`),
@@ -147,7 +158,9 @@ export function buildTripPrompt(input: TripPromptInput): string {
     "- Return one JSON object matching the provided schema.",
     input.type === "weekend"
       ? "- Give a simple itinerary: one entry per day (up to 3) with timed items."
-      : "- Give a simple itinerary: one day with timed items, including the drive.",
+      : input.type === "half-day"
+        ? "- Give a simple itinerary: exactly one day with timed items covering 3-5 hours, including the drive."
+        : "- Give a simple itinerary: one day with timed items, including the drive.",
     input.type === "weekend"
       ? "- Include 1-3 lodging options, each with a real link and a price range per night. Set nights to 1 or 2."
       : "- No lodging; set nights to 0.",
@@ -279,7 +292,7 @@ export function parseTripResult(data: unknown, ctx: TripParseContext): Recommend
       type: ctx.type,
       driveMinutes,
       nights: ctx.type === "weekend" ? d.nights : 0,
-      itinerary: d.itinerary,
+      itinerary: ctx.type === "half-day" && Array.isArray(d.itinerary) ? d.itinerary.slice(0, 1) : d.itinerary,
       lodging: ctx.type === "weekend" ? (d.lodging ?? []) : [],
       bestFor: typeof d.bestFor === "string" ? clip(oneLine(d.bestFor), 200) : undefined,
     },

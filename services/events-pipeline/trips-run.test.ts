@@ -6,7 +6,7 @@ import type { EventsDb } from "./db";
 import type { FfClient, FfHousehold, FfState } from "./ff-client";
 import type { HaikuRunner } from "./haiku";
 import { parseTripResult } from "./trips";
-import { runTrips } from "./trips-run";
+import { pickType, runTrips } from "./trips-run";
 
 const tz = "America/Los_Angeles";
 const now = new Date("2026-10-15T19:00:00Z"); // Thursday
@@ -25,7 +25,17 @@ const base = {
 const itinerary = [{ label: "Day 1", items: [{ time: "09:00", title: "Go", kind: "drive" }] }];
 const lodging = [{ name: "Inn", area: "Town", priceText: "$150", url: "https://example.com/inn" }];
 
-function raw(type: "day-trip" | "weekend", name: string) {
+function raw(type: "half-day" | "day-trip" | "weekend", name: string) {
+  if (type === "half-day")
+    return {
+      ...base,
+      title: `${name} half-day`,
+      destination: { name, city: "Gresham", country: "United States", lat: 45.5, lon: -122.43 },
+      driveMinutesEstimate: 25,
+      nights: 0,
+      itinerary,
+      lodging: [],
+    };
   return type === "weekend"
     ? {
         ...base,
@@ -47,13 +57,14 @@ function raw(type: "day-trip" | "weekend", name: string) {
       };
 }
 
-function trip(type: "day-trip" | "weekend", name: string, at: Date = now): RecommendationInput {
+function trip(type: "half-day" | "day-trip" | "weekend", name: string, at: Date = now): RecommendationInput {
   const rec = parseTripResult(raw(type, name), { type, household: home, now: at });
   assert.ok(rec);
   return rec;
 }
 
-const hh = (prefs: object = {}): FfHousehold => ({
+const hh = (prefs: object = {}, ahead?: number[]): FfHousehold => ({
+  ...(ahead ? { memberAgesAhead: ahead } : {}),
   householdId: "h1",
   address,
   timezone: tz,
@@ -68,15 +79,17 @@ interface Ctx {
   db: EventsDb;
   puts: RecommendationInput[];
   prompts: string[];
-  ff: Pick<FfClient, "listHouseholds" | "getState" | "putRecommendations">;
+  withdrawn: string[];
+  ff: Pick<FfClient, "listHouseholds" | "getState" | "putRecommendations" | "withdraw">;
   runner: HaikuRunner;
 }
 
-function setup(opts: { prefs?: object; responses?: Record<string, { response?: string; withdrawn?: boolean }>; next?: () => unknown }): Ctx {
+function setup(opts: { ahead?: number[]; prefs?: object; responses?: Record<string, { response?: string; withdrawn?: boolean }>; next?: () => unknown }): Ctx {
   const db = openEventsDb(":memory:");
   upsertHousehold(db, { id: "h1", address, addressHash: "x", lat: 45.52, lon: -122.68, areaKey: "portland", profile: null, updatedAt: "t" });
   const puts: RecommendationInput[] = [];
   const prompts: string[] = [];
+  const withdrawn: string[] = [];
   const state = (): FfState => ({
     householdId: "h1",
     recommendations: Object.entries(opts.responses ?? {}).map(([eventId, r]) => ({
@@ -101,8 +114,13 @@ function setup(opts: { prefs?: object; responses?: Record<string, { response?: s
     db,
     puts,
     prompts,
+    withdrawn,
     ff: {
-      listHouseholds: async () => [hh(opts.prefs)],
+      listHouseholds: async () => [hh(opts.prefs, opts.ahead)],
+      withdraw: async (_id, eventId) => {
+        withdrawn.push(eventId);
+        return { deleted: true };
+      },
       getState: async () => state(),
       putRecommendations: async (_id, body) => {
         puts.push(...body.recommendations);
@@ -235,4 +253,82 @@ test("planning failure is counted", async () => {
   const s = await run(c);
   assert.equal(s.failed, 1);
   assert.equal(c.puts.length, 0);
+});
+
+test("pickType without memberAgesAhead rotates weekend and day-trip", () => {
+  assert.equal(pickType([], null), "weekend");
+  assert.equal(pickType([trip("weekend", "A")], "weekend"), "day-trip");
+  assert.equal(pickType([trip("weekend", "A"), trip("day-trip", "B")], "day-trip"), "weekend");
+  assert.equal(pickType([trip("weekend", "A"), trip("day-trip", "B")], "weekend"), "day-trip");
+  assert.equal(pickType([trip("weekend", "A"), trip("weekend", "C"), trip("day-trip", "B")], "weekend"), "day-trip");
+});
+
+test("pickType with half-day support fills half-day, weekend, day-trip then lowest count", () => {
+  assert.equal(pickType([], null, true), "half-day");
+  assert.equal(pickType([trip("half-day", "H")], "half-day", true), "weekend");
+  assert.equal(pickType([trip("half-day", "H"), trip("weekend", "W")], "weekend", true), "day-trip");
+  const all = [trip("half-day", "H"), trip("weekend", "W"), trip("day-trip", "D")];
+  assert.equal(pickType(all, "half-day", true), "weekend");
+  assert.equal(pickType(all, "day-trip", true), "half-day");
+  assert.equal(pickType([...all, trip("weekend", "W2")], "weekend", true), "day-trip");
+  assert.equal(pickType([...all, trip("weekend", "W2")], "day-trip", true), "half-day");
+});
+
+test("[day-trip, weekend] pool picks half-day when memberAgesAhead is present", async () => {
+  const c = setup({ ahead: [38, 36, 5], prefs: { everydayAvoidPlaces: ["Seattle"] }, next: () => raw("half-day", "Gresham") });
+  publish(c, trip("day-trip", "B", now), now);
+  publish(c, trip("weekend", "A", now), now);
+  const s = await run(c);
+  assert.equal(s.created, 1);
+  assert.match(c.prompts[0], /half-day outing/);
+  assert.match(c.prompts[0], /Seattle/);
+  assert.equal(c.puts[0].trip?.type, "half-day");
+});
+
+test("same pool without memberAgesAhead plans a weekend", async () => {
+  const c = setup({ next: () => raw("weekend", "Fresh") });
+  publish(c, trip("day-trip", "B", now), now);
+  publish(c, trip("weekend", "A", now), now);
+  await run(c);
+  assert.doesNotMatch(c.prompts[0], /half-day/);
+});
+
+test("full pool without half-day replaces the oldest unanswered trip of a doubled kind", async () => {
+  const w1 = trip("weekend", "A", now);
+  const c = setup({ ahead: [5], next: () => raw("half-day", "Gresham") });
+  publish(c, w1, past);
+  publish(c, trip("day-trip", "B", now), now);
+  publish(c, trip("weekend", "C", now), now);
+  const s = await run(c);
+  assert.equal(s.created, 1);
+  assert.equal(c.puts[0].trip?.type, "half-day");
+  assert.deepEqual(c.withdrawn, [w1.event.id]);
+  assert.equal(s.retired, 1);
+  assert.equal(s.active, 3);
+  const ids = listPublishedForHousehold(c.db, "h1").map((r) => r.eventId);
+  assert.equal(ids.includes(w1.event.id), false);
+  assert.equal(ids.length, 3);
+});
+
+test("full pool replacement keeps the old trip when half-day research fails", async () => {
+  const c = setup({ ahead: [5] });
+  publish(c, trip("weekend", "A", now), past);
+  publish(c, trip("day-trip", "B", now), now);
+  publish(c, trip("weekend", "C", now), now);
+  const s = await run(c);
+  assert.equal(s.failed, 1);
+  assert.equal(c.prompts.length, 1);
+  assert.deepEqual(c.withdrawn, []);
+  assert.equal(listPublishedForHousehold(c.db, "h1").length, 3);
+});
+
+test("full pool with answered or calendar-linked doubles is left alone", async () => {
+  const w1 = trip("weekend", "A", now);
+  const c = setup({ ahead: [5], responses: { [w1.event.id]: { response: "interested" } }, next: () => raw("half-day", "Gresham") });
+  publish(c, w1, past);
+  publish(c, trip("day-trip", "B", now), now);
+  publish(c, trip("weekend", "C", now), now);
+  const s = await run(c);
+  assert.equal(s.created, 0);
+  assert.equal(c.prompts.length, 0);
 });

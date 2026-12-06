@@ -19,7 +19,7 @@ const promptInput = (over: Partial<TripPromptInput> = {}): TripPromptInput => ({
   maxTicketPrice: 80,
   ...over,
 });
-const ctx = (type: "day-trip" | "weekend", household: TripParseContext["household"] = home): TripParseContext => ({ type, household, now });
+const ctx = (type: "half-day" | "day-trip" | "weekend", household: TripParseContext["household"] = home): TripParseContext => ({ type, household, now });
 
 const itinerary = [{ label: "Day 1", items: [{ time: "09:00", title: "Drive to Hood River", kind: "drive" }] }];
 const lodging = [
@@ -119,4 +119,46 @@ test("planTrip ok and runner failure", async () => {
   assert.equal(bad.ok, false);
   const junk = await planTrip({ run: async () => ({ ok: true, data: { x: 1 } }) }, promptInput(), ctx("weekend"));
   assert.equal(junk.ok, false);
+});
+
+// Gresham is about 20 km east of Portland.
+const halfDay = (over: Record<string, unknown> = {}) =>
+  result({
+    destination: { name: "Gresham", city: "Gresham", region: "Oregon", country: "United States", lat: 45.5, lon: -122.43 },
+    title: "Gresham half-day",
+    driveMinutesEstimate: 25,
+    nights: 0,
+    lodging: [],
+    itinerary: [...itinerary, { label: "Day 2", items: [{ title: "Extra", kind: "activity" }] }],
+    ...over,
+  });
+
+test("valid half-day result -> one itinerary day, no lodging, schema-valid", () => {
+  const rec = parseTripResult(halfDay({ lodging }), ctx("half-day"));
+  assert.ok(rec);
+  assert.equal(rec.tripType, "half-day");
+  assert.equal(rec.trip?.type, "half-day");
+  assert.equal(rec.trip?.nights, 0);
+  assert.deepEqual(rec.trip?.lodging, []);
+  assert.equal(rec.trip?.itinerary.length, 1);
+  assert.equal(rec.event.schedule.start, "2026-10-17");
+  assert.equal(rec.event.schedule.end, "2026-10-17");
+  assert.equal(recommendationInputSchema.safeParse(rec).success, true);
+});
+
+test("half-day over 45 minutes rejected with coords; capped without", () => {
+  assert.equal(parseTripResult(result({ nights: 0, lodging: [] }), ctx("half-day")), null);
+  const rec = parseTripResult(halfDay({ driveMinutesEstimate: 80 }), ctx("half-day", { timezone: tz }));
+  assert.equal(rec?.driveMinutes, 45);
+});
+
+test("half-day prompt: 3-5 hours, 45 minutes, avoided places welcome, no private data", () => {
+  const p = buildTripPrompt(promptInput({ type: "half-day", everydayAvoidPlaces: ["Seattle"] }));
+  assert.match(p, /half-day outing/);
+  assert.match(p, /3-5 hours/);
+  assert.match(p, /45 minutes/);
+  assert.match(p, /welcome half-day destinations: Seattle/);
+  assert.doesNotMatch(p, /45\.52|-122\.68|Street|\bSt\b/);
+  assert.doesNotMatch(buildTripPrompt(promptInput({ type: "half-day" })), /welcome/);
+  assert.doesNotMatch(buildTripPrompt(promptInput({ everydayAvoidPlaces: ["Seattle"] })), /Seattle/);
 });
