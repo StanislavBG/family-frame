@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo } from "react";
 import { Link, Redirect, useLocation, useRoute } from "wouter";
 import { CalendarDays, CalendarRange, CalendarHeart, Hourglass, List, MapPin } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -9,7 +9,6 @@ import type { FfEvent } from "@shared/events";
 import { CLOSE_TO_HOME_MILES } from "@shared/events-proximity";
 import { EmptyState } from "@/components/empty-state";
 import { EventHero } from "@/components/events/event-hero";
-import { EventsDayPanel } from "@/components/events/events-day-panel";
 import { EventsClassesShelf } from "@/components/events/events-classes-shelf";
 import { EventsDayView } from "@/components/events/events-day-view";
 import { EventsAgenda } from "@/components/events/events-agenda";
@@ -212,7 +211,6 @@ function Overview({ day }: { day?: string }) {
   const { view, month: storedMonth, selectedDate: storedDate } = browse;
   const month = storedMonth ?? `${today.slice(0, 7)}-01`;
   const selectedDate = day ?? storedDate ?? today;
-  const panelRef = useRef<HTMLDivElement>(null);
   const { data: items = [], isLoading } = useEventItems({ includeHidden: true });
   const { data: status } = useEventsStatus();
   const { data: prefs } = useEventPreferences();
@@ -348,14 +346,6 @@ function Overview({ day }: { day?: string }) {
     const ym = monthIso.slice(0, 7);
     setBrowse((b) => ({ ...b, month: monthIso, selectedDate: today.slice(0, 7) === ym ? today : `${ym}-01` }));
   };
-  const selectDate = (iso: string) => {
-    setBrowse((b) => ({ ...b, selectedDate: iso, month: `${iso.slice(0, 7)}-01` }));
-    if (!window.matchMedia("(min-width: 1024px)").matches) {
-      // Wait for the panel to render the new day before scrolling.
-      requestAnimationFrame(() => panelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
-    }
-  };
-
   const tripChip = isTripKind(filters.kind);
   const clearFilters = () => setBrowse((b) => ({ ...b, filters: DEFAULT_FILTERS }));
   const hideGrid = tripChip && dated.length === 0;
@@ -415,24 +405,15 @@ function Overview({ day }: { day?: string }) {
           {visible.length === 0 && <NoneMatch onClear={clearFilters} />}
           {fullShelf && <EventsClassesShelf items={classItems} />}
           {!hideGrid && (
-            <div className="space-y-3 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-3 lg:space-y-0 xl:grid-cols-[minmax(0,1fr)_26rem]">
-              <EventsMonth
-                items={calendarItems}
-                monthIso={month}
-                onMonthChange={changeMonth}
-                weekStartsMonday
-                selectedDate={selectedDate}
-                onSelectDate={selectDate}
-                isDayShown={dayOk}
-              />
-              {/* 5rem = App.tsx h-14 header (3.5rem) + 0.75rem top offset + 0.75rem bottom gap */}
-              <div
-                ref={panelRef}
-                className="lg:sticky lg:top-3 lg:flex lg:max-h-[calc(100dvh-5rem)] lg:flex-col"
-              >
-                <EventsDayPanel items={dayOk && !dayOk(selectedDate) ? [] : dated} dateIso={selectedDate} onDateChange={selectDate} />
-              </div>
-            </div>
+            <EventsMonth
+              items={calendarItems}
+              monthIso={month}
+              onMonthChange={changeMonth}
+              weekStartsMonday
+              selectedDate={selectedDate}
+              onOpenDay={openDay}
+              isDayShown={dayOk}
+            />
           )}
         </div>
       ) : agenda.length === 0 && trips.length === 0 && classItems.length === 0 ? (

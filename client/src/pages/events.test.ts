@@ -275,12 +275,11 @@ describe("Events page day route", () => {
     }
   });
 
-  it("links the side panel title and agenda headings to the day", () => {
+  it("marks the selected month cell and links agenda headings to the day", () => {
     stored.value = { ...DEFAULT_BROWSE, view: "month", selectedDate: "2026-11-05", month: "2026-11-01" } satisfies EventsBrowse;
     const month = render(two);
-    expect(month).toContain('href="/day/2026-11-05"');
-    expect(month).toContain("Open full day");
-    expect(month).toContain('aria-label="Open full day for Thursday, November 5"');
+    expect(month).not.toContain("Open full day");
+    expect(month).toMatch(/<button[^>]*aria-pressed="true"[^>]*data-testid="events-month-cell-2026-11-05"/);
 
     const soon = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
     const item = {

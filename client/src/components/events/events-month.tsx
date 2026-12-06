@@ -1,9 +1,8 @@
 import { useMemo } from "react";
-import { Link } from "wouter";
-import { Check, ChevronLeft, ChevronRight, Star } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { DOW_TONES, LINE, SATCHEL_TONES, SERIF, SURFACE } from "@/components/person/satchel";
 import { useToday } from "@/hooks/use-today";
-import { CATEGORY_META, eventDayEntries, monthCellItems, type EventItem } from "@/lib/events";
+import { eventDayEntries, monthCellItems, type EventItem } from "@/lib/events";
 import { buildMonthCells, WEEKDAY_SHORT as WEEKDAY } from "@/lib/person-day";
 import { cn } from "@/lib/utils";
 
@@ -14,10 +13,13 @@ interface EventsMonthProps {
   /** Called with the first day (YYYY-MM-01) of the newly selected month. */
   onMonthChange: (monthIso: string) => void;
   weekStartsMonday: boolean;
-  /** Selected day (YYYY-MM-DD); gets a ring in the grid. */
+  /** Selected day (YYYY-MM-DD); filled ink in the grid. */
   selectedDate: string;
-  onSelectDate: (iso: string) => void;
-  /** When set, cells for days it rejects show no event chips. */
+  /** Called when an in-month day is tapped. */
+  onOpenDay: (iso: string) => void;
+  /** Overrides today's date (tests). */
+  todayIso?: string;
+  /** When set, cells for days it rejects show no count or previews. */
   isDayShown?: (iso: string) => boolean;
 }
 
@@ -29,40 +31,6 @@ function parseMonth(monthIso: string): { year: number; month: number } {
 function monthKey(year: number, month: number): string {
   const d = new Date(Date.UTC(year, month, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`;
-}
-
-function EventChip({ item, allDay }: { item: EventItem; allDay?: boolean }) {
-  const tone = SATCHEL_TONES[CATEGORY_META[item.event.category].tone];
-  const cancelled = item.event.status === "cancelled";
-  const { title } = item.event;
-  return (
-    <Link
-      href={`/${encodeURIComponent(item.eventId)}`}
-      onClick={(e) => e.stopPropagation()}
-      className={cn(
-        "flex min-h-8 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold",
-        tone.bg,
-        tone.fg,
-        cancelled && "line-through",
-        allDay && "border border-dashed border-current",
-      )}
-      aria-label={`${title}${item.response === "going" ? ", going" : item.response === "interested" ? ", interested" : ""}${cancelled ? ", cancelled" : ""}${item.hasUnseenUpdate ? ", changed" : ""}${allDay ? ", open all day" : ""}`}
-      data-testid={`events-month-chip-${item.eventId}`}
-    >
-      {item.response === "going" && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-      {item.response === "interested" && <Star className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-      <span className="min-w-0 flex-1 truncate">{title}</span>
-      {item.hasUnseenUpdate && (
-        <span
-          className="flex shrink-0 items-center gap-0.5 text-[10px] font-bold uppercase no-underline"
-          data-testid={`events-month-changed-${item.eventId}`}
-        >
-          <span className="h-2 w-2 rounded-full bg-[#a83818] dark:bg-[#e07a52]" aria-hidden />
-          Changed
-        </span>
-      )}
-    </Link>
-  );
 }
 
 function dayLabel(iso: string, count: number): string {
@@ -82,10 +50,12 @@ export function EventsMonth({
   onMonthChange,
   weekStartsMonday,
   selectedDate,
-  onSelectDate,
+  onOpenDay,
+  todayIso: todayProp,
   isDayShown,
 }: EventsMonthProps) {
-  const todayIso = useToday();
+  const today = useToday();
+  const todayIso = todayProp ?? today;
   const { year, month } = parseMonth(monthIso);
   const cells = buildMonthCells(year, month, weekStartsMonday);
 
@@ -100,11 +70,6 @@ export function EventsMonth({
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, monthIso, weekStartsMonday, isDayShown]);
-
-  const select = (iso: string) => {
-    onSelectDate(iso);
-    if (iso.slice(0, 7) !== monthIso.slice(0, 7)) onMonthChange(`${iso.slice(0, 7)}-01`);
-  };
 
   const headers = weekStartsMonday ? [1, 2, 3, 4, 5, 6, 0] : [0, 1, 2, 3, 4, 5, 6];
   const navButton = "flex h-11 w-11 items-center justify-center rounded-full border";
@@ -146,48 +111,63 @@ export function EventsMonth({
           </div>
         ))}
         {cells.map((c) => {
-          const entries = days.get(c.iso);
-          const list = monthCellItems(entries ?? { sessions: [], open: [] });
+          const day = Number(c.iso.slice(8));
+          if (!c.inMonth) {
+            return (
+              <div
+                key={c.iso}
+                className="min-h-[104px] rounded-xl border border-transparent p-2 opacity-40"
+                aria-hidden
+                data-testid={`events-month-cell-${c.iso}`}
+              >
+                <span className={cn(SERIF, "text-lg font-bold")}>{day}</span>
+              </div>
+            );
+          }
+          const list = monthCellItems(days.get(c.iso) ?? { sessions: [], open: [] });
+          const n = list.length;
           const isToday = c.iso === todayIso;
           const isSelected = c.iso === selectedDate;
+          const isPast = c.iso < todayIso;
           return (
-            <div
+            <button
               key={c.iso}
+              type="button"
               className={cn(
-                "flex h-[150px] min-w-0 cursor-pointer flex-col gap-1 rounded-[14px] border-2 p-1.5",
-                isToday ? "border-[#f4b942] bg-[#fcecc4] dark:bg-[#f4b942]/15" : "border-transparent",
-                isSelected && "ring-2 ring-[#a83818] ring-offset-1 dark:ring-[#e07a52]",
-                !c.inMonth && "opacity-40",
+                "flex min-h-[104px] min-w-0 flex-col items-stretch gap-1 rounded-xl border p-2 text-left",
+                isSelected
+                  ? "border-[#1a1612] bg-[#1a1612] text-[#fffaf0] dark:border-foreground dark:bg-foreground dark:text-background"
+                  : isToday
+                    ? "border-2 border-[#1a1612] dark:border-foreground"
+                    : LINE,
+                isPast && !isSelected && "opacity-60",
               )}
-              onClick={() => select(c.iso)}
+              onClick={() => onOpenDay(c.iso)}
               aria-current={isToday ? "date" : undefined}
+              aria-pressed={isSelected}
+              aria-label={dayLabel(c.iso, n)}
+              data-past={isPast || undefined}
               data-testid={`events-month-cell-${c.iso}`}
             >
-              <button
-                type="button"
-                className={cn(
-                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold",
-                  isToday && "bg-[#a83818] text-[#fff8ef] dark:bg-[#e07a52] dark:text-[#1a1612]",
-                )}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  select(c.iso);
-                }}
-                aria-label={dayLabel(c.iso, (entries?.sessions.length ?? 0) + (entries?.open.length ?? 0))}
-                aria-pressed={isSelected}
-                data-testid={`events-month-day-${c.iso}`}
-              >
-                {Number(c.iso.slice(8))}
-              </button>
-              <div
-                className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain [scrollbar-width:thin]"
-                data-testid={`events-month-cell-list-${c.iso}`}
-              >
-                {list.map(({ item, allDay }) => (
-                  <EventChip key={item.eventId} item={item} allDay={allDay} />
-                ))}
-              </div>
-            </div>
+              <span className={cn(SERIF, "text-lg font-bold leading-none")}>{day}</span>
+              {n > 0 && (
+                <span className="text-xs font-semibold" data-testid={`events-month-count-${c.iso}`}>
+                  {n} {n === 1 ? "event" : "events"}
+                </span>
+              )}
+              {list.slice(0, 2).map(({ item }) => (
+                <span
+                  key={item.eventId}
+                  className={cn(
+                    "truncate rounded-md px-1.5 py-0.5 text-xs font-semibold",
+                    isSelected ? "bg-white/20 text-[#fffaf0]" : cn(SATCHEL_TONES.clay.bg, SATCHEL_TONES.clay.fg),
+                  )}
+                  data-testid={`events-month-preview-${item.eventId}`}
+                >
+                  {item.event.title}
+                </span>
+              ))}
+            </button>
           );
         })}
       </div>
