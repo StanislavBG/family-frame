@@ -54,7 +54,7 @@ import {
   isUpcoming,
   matchesFilters,
   parseBrowse,
-  applyQuickPick,
+  QUICK_PICKS,
   topicOptions,
   responseCounts,
   whenHint,
@@ -200,11 +200,17 @@ export function applyFilterPatch(b: EventsBrowse, patch: Partial<EventFilters>, 
   const ok = dayAllowed(patch.when, today, range);
   const cur = b.selectedDate ?? today;
   if (!ok(cur)) {
-    let d = cur < today ? today : cur;
+    let d = today;
     for (let i = 0; i < 14 && !ok(d); i++) d = nextDay(d);
     if (ok(d)) return { ...next, selectedDate: d, month: `${d.slice(0, 7)}-01` };
   }
   return next;
+}
+
+/** Apply a Quick pick through the same path as the filter pills; unknown ids are a no-op. */
+export function applyQuickPickToBrowse(b: EventsBrowse, id: string, today: string): EventsBrowse {
+  const q = QUICK_PICKS.find((p) => p.id === id);
+  return q ? applyFilterPatch(b, q.patch, today) : b;
 }
 
 function Overview({ day }: { day?: string }) {
@@ -444,7 +450,7 @@ function Overview({ day }: { day?: string }) {
           items={visible}
           allItems={live}
           today={today}
-          onQuickPick={(id) => setBrowse((b) => ({ ...b, filters: applyQuickPick(b.filters, id) }))}
+          onQuickPick={(id) => setBrowse((b) => applyQuickPickToBrowse(b, id, today))}
         />
       </aside>
       </div>

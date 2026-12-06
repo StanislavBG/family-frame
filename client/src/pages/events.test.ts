@@ -16,7 +16,7 @@ vi.mock("@/hooks/use-session-state", () => ({
 // Vitest's esbuild transform uses the classic JSX runtime, which needs a global React.
 (globalThis as { React?: typeof React }).React = React;
 vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
-const { default: EventsPage, splitClasses, applyFilterPatch, agendaDayLabel } = await import("./events");
+const { default: EventsPage, splitClasses, applyFilterPatch, applyQuickPickToBrowse, agendaDayLabel } = await import("./events");
 
 // A withdrawn item keeps the page on the Overview without needing a full event fixture.
 const withdrawn = { eventId: "e1", withdrawn: true, response: "going", rec: {}, event: { category: "parks-outdoors" } };
@@ -96,6 +96,26 @@ describe("Events page filters", () => {
     expect(r.month).toBe("2026-12-01");
     const past = applyFilterPatch(b, { when: "range", range: { from: "2026-10-01", to: "2026-12-30" } }, "2026-11-01");
     expect(past.selectedDate).toBe("2026-11-01");
+  });
+
+  it("a When change searches allowed days from today, not from the selection", () => {
+    const today = "2026-12-05";
+    for (const sel of ["2026-11-20", today, "2026-12-28"]) {
+      const b = { ...DEFAULT_BROWSE, selectedDate: sel, month: `${sel.slice(0, 7)}-01` } satisfies EventsBrowse;
+      const r = applyQuickPickToBrowse(b, "close-today", today);
+      expect(r.selectedDate).toBe(today);
+      expect(r.month).toBe("2026-12-01");
+      expect(r.filters.when).toBe("today");
+      expect(r.filters.distance).toBe("close");
+      expect(applyFilterPatch(b, { when: "today" }, today).selectedDate).toBe(today);
+    }
+    const nov = { ...DEFAULT_BROWSE, selectedDate: "2027-01-20", month: "2027-01-01" } satisfies EventsBrowse;
+    expect(applyFilterPatch(nov, { when: "next-7" }, "2026-12-30").month).toBe("2026-12-01");
+  });
+
+  it("unknown quick pick leaves browse unchanged", () => {
+    const b = { ...DEFAULT_BROWSE, selectedDate: "2026-12-01" } satisfies EventsBrowse;
+    expect(applyQuickPickToBrowse(b, "nope", "2026-12-05")).toBe(b);
   });
 });
 

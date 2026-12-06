@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EventsDiscoveryBar, type DiscoveryFilter, type DiscoveryPerson, type EventsDiscoveryBarProps } from "./events-discovery-bar";
+import { EventsDiscoveryBar, chooseOption, type DiscoveryFilter, type DiscoveryPerson, type EventsDiscoveryBarProps } from "./events-discovery-bar";
 
 (globalThis as { React?: typeof React }).React = React;
 
@@ -85,6 +85,20 @@ describe("EventsDiscoveryBar", () => {
     const html = render({ initialOpen: "when", filters: [filter("when", { value: "range" })] });
     expect(html.match(/type="date"/g)?.length).toBe(2);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Apply/);
+  });
+
+  it("chooseOption: When range only picks the range", () => {
+    expect(chooseOption("when", "range")).toEqual({ select: false, pickRange: true });
+    expect(chooseOption("when", "today")).toEqual({ select: true, pickRange: false });
+    expect(chooseOption("cost", "range")).toEqual({ select: true, pickRange: false });
+  });
+
+  it("initialPickingRange shows inputs while the pill keeps the old value", () => {
+    const when = filter("when", { options: [{ id: "any", label: "Any day" }, { id: "range", label: "Pick dates…" }] });
+    const html = render({ initialOpen: "when", initialPickingRange: true, filters: [when] });
+    expect(html.match(/type="date"/g)?.length).toBe(2);
+    expect(html).toMatch(/data-testid="events-pill-when"[^>]*>[^]*?>Any day</);
+    expect(html).toMatch(/aria-pressed="false"[^>]*><span[^>]*>Pick dates…/);
   });
 
   it("topics are aria-pressed, buttons are min-h-11, nav hides scrollbar", () => {

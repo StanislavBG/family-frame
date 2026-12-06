@@ -41,6 +41,13 @@ export interface EventsDiscoveryBarProps {
   topic: string | null;
   onTopic: (id: string | null) => void;
   initialOpen?: DiscoveryFilter["key"];
+  /** Render the From/To inputs as if Pick dates was pressed (SSR tests). */
+  initialPickingRange?: boolean;
+}
+
+/** What an option click does: When 'range' only opens the date inputs; Apply changes the filter. */
+export function chooseOption(filterKey: DiscoveryFilter["key"], optionId: string): { select: boolean; pickRange: boolean } {
+  return filterKey === "when" && optionId === "range" ? { select: false, pickRange: true } : { select: true, pickRange: false };
 }
 
 const INK = "text-[#1a1612] dark:text-foreground";
@@ -52,6 +59,7 @@ const SELECTED = "border-[#1a1612] bg-[#1a1612] text-[#fffaf0] dark:border-foreg
 export function EventsDiscoveryBar(props: EventsDiscoveryBarProps) {
   const { search, onSearch, people, personId, onPerson, filters, range, onRange, shown, total, onClear, topics, topic, onTopic } = props;
   const [open, setOpen] = useState<DiscoveryFilter["key"] | null>(props.initialOpen ?? null);
+  const [pickingRange, setPickingRange] = useState(props.initialPickingRange ?? false);
   const [from, setFrom] = useState(range?.from ?? "");
   const [to, setTo] = useState(range?.to ?? "");
   const openFilter = filters.find((f) => f.key === open) ?? null;
@@ -108,7 +116,10 @@ export function EventsDiscoveryBar(props: EventsDiscoveryBarProps) {
               type="button"
               aria-expanded={isOpen}
               data-testid={`events-pill-${f.key}`}
-              onClick={() => setOpen(isOpen ? null : f.key)}
+              onClick={() => {
+                setPickingRange(false);
+                setOpen(isOpen ? null : f.key);
+              }}
               className={cn(PILL, hl ? HIGHLIGHT : PLAIN)}
             >
               <span className={cn("text-xs font-semibold uppercase tracking-[.06em]", hl ? SATCHEL_TONES.clay.fg : MUTED)}>{f.label}</span>
@@ -140,8 +151,14 @@ export function EventsDiscoveryBar(props: EventsDiscoveryBarProps) {
                   type="button"
                   aria-pressed={sel}
                   onClick={() => {
+                    const c = chooseOption(openFilter.key, o.id);
+                    if (c.pickRange) {
+                      setPickingRange(true);
+                      return;
+                    }
+                    setPickingRange(false);
                     openFilter.onSelect(o.id);
-                    if (!(openFilter.key === "when" && o.id === "range")) setOpen(null);
+                    setOpen(null);
                   }}
                   className={cn("flex min-h-11 flex-col items-start rounded-[14px] border p-3 text-left", sel ? HIGHLIGHT : PLAIN)}
                 >
@@ -154,7 +171,7 @@ export function EventsDiscoveryBar(props: EventsDiscoveryBarProps) {
               );
             })}
           </div>
-          {openFilter.key === "when" && openFilter.value === "range" && (
+          {openFilter.key === "when" && (pickingRange || openFilter.value === "range") && (
             <div className="mt-3 flex flex-wrap items-end gap-3">
               <label className={cn("flex flex-col gap-1 text-sm", MUTED)}>
                 From
@@ -169,6 +186,7 @@ export function EventsDiscoveryBar(props: EventsDiscoveryBarProps) {
                 disabled={!rangeValid}
                 onClick={() => {
                   onRange({ from, to });
+                  setPickingRange(false);
                   setOpen(null);
                 }}
                 className="inline-flex min-h-11 items-center rounded-full bg-[#a83818] px-5 text-sm font-semibold text-white disabled:opacity-50 dark:bg-[#e07a52] dark:text-[#1a1612]"
