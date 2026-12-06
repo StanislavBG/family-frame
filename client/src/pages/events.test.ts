@@ -16,17 +16,18 @@ vi.mock("@/hooks/use-session-state", () => ({
 // Vitest's esbuild transform uses the classic JSX runtime, which needs a global React.
 (globalThis as { React?: typeof React }).React = React;
 vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
-const { default: EventsPage, AgendaCard, splitClasses } = await import("./events");
+const { default: EventsPage, AgendaCard, splitClasses, applyFilterPatch } = await import("./events");
 
 // A withdrawn item keeps the page on the Overview without needing a full event fixture.
 const withdrawn = { eventId: "e1", withdrawn: true, response: "going", rec: {}, event: { category: "parks-outdoors" } };
 
 function render(
   people: { id: string; name: string; birthday?: string }[],
-  opts: { items?: unknown[]; prefs?: unknown; path?: string } = {},
+  opts: { items?: unknown[]; prefs?: unknown; path?: string; settings?: unknown; counts?: unknown } = {},
 ): string {
   const client = new QueryClient();
-  client.setQueryData(queryKeys.events.status(), { sharingEnabled: true, counts: { new: 0, going: 0, changed: 0 } });
+  client.setQueryData(queryKeys.events.status(), { sharingEnabled: true, counts: opts.counts ?? { new: 0, going: 0, changed: 0 } });
+  if (opts.settings) client.setQueryData(queryKeys.settings(), opts.settings);
   const list = opts.items ?? [withdrawn];
   client.setQueryData(queryKeys.events.items({}), list);
   client.setQueryData(queryKeys.events.items({ includeHidden: true }), list);
@@ -52,28 +53,49 @@ describe("Events page filters", () => {
     stored.value = null;
   });
 
-  it("renders the labelled groups, and Who with two birthdays", () => {
+  it("renders the header, the discovery pills, and For with two birthdays", () => {
     const html = render(two);
-    for (const g of ["response", "when", "kind", "distance", "cost", "category", "people"]) {
-      expect(has(html, `events-filter-${g}`)).toBe(true);
-    }
-    for (const label of ["Show", "When", "What", "How far", "Cost", "Topic", "Who"]) {
-      expect(html.includes(`aria-label="${label}"`)).toBe(true);
-    }
-    expect(html).toContain("under 45 minutes");
-    expect(has(html, "events-view-agenda")).toBe(true);
-    expect(has(html, "events-view-month")).toBe(true);
+    expect(html).toContain("Events near me");
+    for (const k of ["when", "what", "far", "cost"]) expect(has(html, `events-pill-${k}`)).toBe(true);
+    for (const v of ["agenda", "month", "day"]) expect(has(html, `events-view-${v}`)).toBe(true);
+    expect(html).toContain('aria-label="Who is it for"');
+    expect(html).toContain("All topics");
+    expect(html).toContain("Clear all");
   });
 
-  it("hides Who with fewer than two people who have a birthday", () => {
-    expect(has(render([two[0], { id: "c", name: "Cy" }]), "events-filter-people")).toBe(false);
-    expect(has(render([two[0]]), "events-filter-people")).toBe(false);
+  it("hides For with fewer than two people who have a birthday", () => {
+    expect(render([two[0], { id: "c", name: "Cy" }])).not.toContain('aria-label="Who is it for"');
+    expect(render([two[0]])).not.toContain('aria-label="Who is it for"');
   });
 
-  it("shows Clear filters only when a filter is on", () => {
-    expect(has(render(two), "events-filter-clear")).toBe(false);
-    stored.value = { ...DEFAULT_BROWSE, filters: { ...DEFAULT_FILTERS, cost: "free" } } satisfies EventsBrowse;
-    expect(has(render(two), "events-filter-clear")).toBe(true);
+  it("shows the summary with city and counts", () => {
+    const html = render(two, { settings: { location: { city: "Portland" } }, counts: { new: 3, going: 2, changed: 1 } });
+    const text = html.replace(/<[^>]+>/g, "");
+    expect(text).toContain("Portland · 3 new · 2 going · 1 changed");
+  });
+
+  it("omits the city without settings data", () => {
+    const html = render(two, { counts: { new: 3, going: 2, changed: 1 } });
+    const text = html.replace(/<[^>]+>/g, "");
+    expect(text).toContain("3 new · 2 going · 1 changed");
+    expect(text).not.toContain(" · 3 new");
+  });
+
+  it("renders the Show tablist with the selected tab", () => {
+    stored.value = { ...DEFAULT_BROWSE, filters: { ...DEFAULT_FILTERS, response: "going" } } satisfies EventsBrowse;
+    const html = render(two);
+    expect(html).toContain('role="tablist" aria-label="Show"');
+    expect(html).toMatch(/aria-selected="true"[^>]*data-testid="events-show-going"/);
+    expect(html).toMatch(/aria-selected="false"[^>]*data-testid="events-show-active"/);
+  });
+
+  it("a range When jumps the selected day to the range start, clamped to today", () => {
+    const b = { ...DEFAULT_BROWSE, selectedDate: "2026-11-02" } satisfies EventsBrowse;
+    const r = applyFilterPatch(b, { when: "range", range: { from: "2026-12-20", to: "2026-12-30" } }, "2026-11-01");
+    expect(r.selectedDate).toBe("2026-12-20");
+    expect(r.month).toBe("2026-12-01");
+    const past = applyFilterPatch(b, { when: "range", range: { from: "2026-10-01", to: "2026-12-30" } }, "2026-11-01");
+    expect(past.selectedDate).toBe("2026-11-01");
   });
 });
 
@@ -259,7 +281,7 @@ describe("Events page day route", () => {
     expect(has(html, "events-day-view")).toBe(true);
     expect(has(html, "events-view-day")).toBe(true);
     expect(has(html, "events-view-agenda")).toBe(true);
-    expect(has(html, "events-filter-when")).toBe(true);
+    expect(has(html, "events-pill-when")).toBe(true);
     expect(html).toContain("Thursday, November 5");
   });
 
@@ -315,8 +337,8 @@ describe("Events page counts and height", () => {
     const past = mkItem("p1", { start: "2020-01-05", end: "2020-01-06" });
     stored.value = { ...DEFAULT_BROWSE, view: "agenda", filters: { ...DEFAULT_FILTERS, cost: "free" } };
     const html = render(two, { items: [future, past] });
-    expect(html).toMatch(/\d of 1 shown/);
-    expect(html).not.toMatch(/of 2 shown/);
+    expect(html).toMatch(/\d of 1 events/);
+    expect(html).not.toMatch(/of 2 events/);
   });
 
   it("gives the overview min-h-full", () => {

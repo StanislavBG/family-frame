@@ -14,8 +14,10 @@ import { EventsClassesShelf } from "@/components/events/events-classes-shelf";
 import { EventsDayView } from "@/components/events/events-day-view";
 import { parseDayParam } from "@/lib/events-day";
 import { EventsMonth } from "@/components/events/events-month";
-import { EventsFilterBar, FilterChip, type FilterGroup } from "@/components/events/events-filter-bar";
+import { EventsHeader, EventsShowTabs } from "@/components/events/events-header";
+import { EventsDiscoveryBar, type DiscoveryFilter } from "@/components/events/events-discovery-bar";
 import {
+  CHIP_CYCLE,
   DateBadge,
   LINE,
   MUTED,
@@ -47,13 +49,14 @@ import {
   DEFAULT_BROWSE,
   DEFAULT_FILTERS,
   FILTER_LABELS,
-  activeFilterCount,
   dayAllowed,
   kindCounts,
   isUpcoming,
   matchesFilters,
   parseBrowse,
   topicOptions,
+  responseCounts,
+  whenHint,
   type EventFilters,
   type EventsBrowse,
   isTripKind,
@@ -266,6 +269,25 @@ function dayHeading(date: string, today: string): string {
   return date === today ? `Today · ${label}` : label;
 }
 
+/** Apply a filter patch; a When change moves the selected day onto an allowed day. */
+export function applyFilterPatch(b: EventsBrowse, patch: Partial<EventFilters>, today: string): EventsBrowse {
+  const next = { ...b, filters: { ...b.filters, ...patch } };
+  if (!patch.when || patch.when === "any") return next;
+  const range = patch.range ?? b.filters.range;
+  if (patch.when === "range" && range) {
+    const d = range.from < today ? today : range.from;
+    return { ...next, selectedDate: d, month: `${d.slice(0, 7)}-01` };
+  }
+  const ok = dayAllowed(patch.when, today, range);
+  const cur = b.selectedDate ?? today;
+  if (!ok(cur)) {
+    let d = cur < today ? today : cur;
+    for (let i = 0; i < 14 && !ok(d); i++) d = nextDay(d);
+    if (ok(d)) return { ...next, selectedDate: d, month: `${d.slice(0, 7)}-01` };
+  }
+  return next;
+}
+
 function Overview({ day }: { day?: string }) {
   const today = useToday();
   const [, setLocation] = useLocation();
@@ -303,20 +325,7 @@ function Overview({ day }: { day?: string }) {
     setBrowse((b) => ({ ...b, selectedDate: iso, month: `${iso.slice(0, 7)}-01`, lastDay: iso }));
     setLocation(`/day/${iso}`, { replace: true });
   };
-  const setFilters = (patch: Partial<EventFilters>) =>
-    setBrowse((b) => {
-      const next = { ...b, filters: { ...b.filters, ...patch } };
-      if (patch.when && patch.when !== "any") {
-        const ok = dayAllowed(patch.when, today);
-        const cur = b.selectedDate ?? today;
-        if (!ok(cur)) {
-          let d = cur < today ? today : cur;
-          for (let i = 0; i < 14 && !ok(d); i++) d = nextDay(d);
-          if (ok(d)) return { ...next, selectedDate: d, month: `${d.slice(0, 7)}-01` };
-        }
-      }
-      return next;
-    });
+  const setFilters = (patch: Partial<EventFilters>) => setBrowse((b) => applyFilterPatch(b, patch, today));
 
   const people = useMemo(
     () =>
@@ -350,8 +359,8 @@ function Overview({ day }: { day?: string }) {
     [visible, filters.kind, today],
   );
   const dayOk = useMemo(
-    () => (filters.when === "any" ? undefined : dayAllowed(filters.when, today)),
-    [filters.when, today],
+    () => (filters.when === "any" ? undefined : dayAllowed(filters.when, today, filters.range)),
+    [filters.when, today, filters.range],
   );
   const { next14, later, dates } = useMemo(
     () => groupForAgenda(calendarItems, today, dayOk),
@@ -360,84 +369,59 @@ function Overview({ day }: { day?: string }) {
   const counts4 = useMemo(() => kindCounts(items, filters, ctx), [items, filters, ctx]);
   const topics = useMemo(() => topicOptions(items), [items]);
 
-  const groups: FilterGroup[] = [
-    {
-      key: "response",
-      label: "Show",
-      options: [...FILTER_LABELS.response],
-      value: filters.response,
-      defaultValue: DEFAULT_FILTERS.response,
-      onSelect: (id) => setFilters({ response: id as EventFilters["response"] }),
-    },
+  const respCounts = useMemo(() => responseCounts(items, filters, ctx), [items, filters, ctx]);
+  const { data: settings } = useQuery<{ location?: { city?: string } }>({ queryKey: queryKeys.settings() });
+  const city = settings?.location?.city || undefined;
+  const opts = <T extends string>(list: readonly { id: T; label: string }[], hints: Record<T, string>) =>
+    list.map((o) => ({ id: o.id as string, label: o.label, hint: hints[o.id] }));
+  const discoveryFilters: DiscoveryFilter[] = [
     {
       key: "when",
       label: "When",
-      options: [...FILTER_LABELS.when],
       value: filters.when,
       defaultValue: DEFAULT_FILTERS.when,
+      options: FILTER_LABELS.when.map((o) => ({ id: o.id as string, label: o.label, hint: whenHint(o.id, today, filters.range) })),
       onSelect: (id) => setFilters({ when: id as EventFilters["when"] }),
     },
     {
-      key: "kind",
+      key: "what",
       label: "What",
-      options: FILTER_LABELS.kind.map((o) => ({
-        ...o,
-        count: o.id === "all" ? undefined : counts4[o.id as keyof typeof counts4],
-      })),
       value: filters.kind,
       defaultValue: DEFAULT_FILTERS.kind,
+      options: opts(FILTER_LABELS.kind, {
+        all: "All event types",
+        classes: "Need registration",
+        "half-day": "Under 45 minutes’ drive, 3–5 hours",
+        "day-trip": "Under 1½ hours’ drive",
+        weekend: "Under 2½ hours, with a place to stay",
+      }).map((o) => ({ ...o, count: o.id === "all" ? undefined : counts4[o.id as keyof typeof counts4] })),
       onSelect: (id) => setFilters({ kind: id as EventFilters["kind"] }),
-      caption: "Half-day outings: under 45 minutes' drive. Day trips: under 1½ hours' drive. Weekend getaways: under 2½ hours with a place to stay.",
     },
     {
-      key: "distance",
+      key: "far",
       label: "How far",
-      options: [...FILTER_LABELS.distance],
       value: filters.distance,
       defaultValue: DEFAULT_FILTERS.distance,
+      options: opts(FILTER_LABELS.distance, {
+        any: "No limit",
+        close: `Within ${CLOSE_TO_HOME_MILES} miles of home or in your city`,
+        local: "Under 45 minutes’ drive",
+      }),
       onSelect: (id) => setFilters({ distance: id as EventFilters["distance"] }),
-      caption: `Close to home: within ${CLOSE_TO_HOME_MILES} miles of home or in your city. Nearby: under 45 minutes' drive.`,
     },
     {
       key: "cost",
       label: "Cost",
-      options: [...FILTER_LABELS.cost],
       value: filters.cost,
       defaultValue: DEFAULT_FILTERS.cost,
+      options: opts(FILTER_LABELS.cost, { any: "Free and paid", free: "No ticket needed", paid: "Admission or registration fee" }),
       onSelect: (id) => setFilters({ cost: id as EventFilters["cost"] }),
     },
-    {
-      key: "category",
-      label: "Topic",
-      options: [
-        { id: "all", label: "All topics" },
-        ...topics.map((c) => ({ id: c as string, label: CATEGORY_META[c].label })),
-      ],
-      value: filters.category ?? "all",
-      defaultValue: "all",
-      collapsible: true,
-      onSelect: (id) => setFilters({ category: id === "all" || id === filters.category ? null : (id as EventFilters["category"]) }),
-    },
   ];
-  if (showWho) {
-    groups.push({
-      key: "people",
-      label: "Who",
-      options: [{ id: "everyone", label: "Everyone" }, ...people.map((p) => ({ id: p.id, label: p.name }))],
-      value: filters.people.length > 0 ? filters.people : "everyone",
-      defaultValue: "everyone",
-      multi: true,
-      onSelect: (id) =>
-        setFilters({
-          people:
-            id === "everyone"
-              ? []
-              : filters.people.includes(id)
-                ? filters.people.filter((x) => x !== id)
-                : [...filters.people, id],
-        }),
-    });
-  }
+  const topicList = [
+    { id: null as string | null, label: "All topics" },
+    ...topics.map((c) => ({ id: c as string | null, label: CATEGORY_META[c].label })),
+  ];
 
   const changeMonth = (monthIso: string) => {
     const ym = monthIso.slice(0, 7);
@@ -464,44 +448,31 @@ function Overview({ day }: { day?: string }) {
       className={cn("min-h-full space-y-3 p-3 lg:p-4", PAGE)}
       data-testid="events-overview"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <h1
-          className={cn(
-            SERIF,
-            "mr-2 text-2xl font-bold text-[#1a1612] dark:text-foreground",
-          )}
-        >
-          Events
-        </h1>
-        {statusCounts && (
-          <p className={cn("mr-2 text-sm", MUTED)} data-testid="events-counts">
-            {statusCounts.new} new · {statusCounts.going} going · {statusCounts.changed} changed
-          </p>
-        )}
-        <div
-          className="flex flex-wrap items-center gap-2"
-          role="group"
-          aria-label="View"
-        >
-          <FilterChip selected={!day && view === "agenda"} onClick={() => setView("agenda")} testId="events-view-agenda">
-            <List className="h-5 w-5" aria-hidden /> Agenda
-          </FilterChip>
-          <FilterChip selected={!day && view === "month"} onClick={() => setView("month")} testId="events-view-month">
-            <CalendarDays className="h-5 w-5" aria-hidden /> Month
-          </FilterChip>
-          <FilterChip selected={day !== undefined} onClick={() => openDay(selectedDate)} testId="events-view-day">
-            <CalendarRange className="h-5 w-5" aria-hidden /> Day
-          </FilterChip>
-        </div>
-      </div>
+      <EventsHeader
+        city={city}
+        counts={statusCounts}
+        view={day ? "day" : view}
+        onView={(v) => (v === "day" ? openDay(selectedDate) : setView(v))}
+      />
 
-      <EventsFilterBar
-        groups={groups}
+      <EventsDiscoveryBar
+        search={filters.search}
+        onSearch={(q) => setFilters({ search: q })}
+        people={showWho ? people.map((p, i) => ({ id: p.id, name: p.name, tone: CHIP_CYCLE[i % CHIP_CYCLE.length] })) : []}
+        personId={filters.people[0] ?? null}
+        onPerson={(id) => setFilters({ people: id ? [id] : [] })}
+        filters={discoveryFilters}
+        range={filters.range}
+        onRange={(r) => setFilters({ when: "range", range: r })}
         shown={upcomingVisible.length}
         total={upcomingLive.length}
-        activeCount={activeFilterCount(filters)}
         onClear={clearFilters}
+        topics={topicList}
+        topic={filters.category}
+        onTopic={(id) => setFilters({ category: id as EventFilters["category"] })}
       />
+
+      <EventsShowTabs value={filters.response} counts={respCounts} onChange={(r) => setFilters({ response: r })} />
 
       {isLoading ? (
         <div className="space-y-3">
