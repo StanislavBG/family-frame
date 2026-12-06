@@ -28,7 +28,7 @@ const mk = (id: string, loc: Record<string, unknown>, extra: Record<string, unkn
 const render = (el: React.ReactElement) => renderToStaticMarkup(React.createElement(Router, { ssrPath: "/" }, el));
 
 describe("placePins", () => {
-  it("groups by venue+city, sorts by count, and scales the padded bounding box", () => {
+  it("groups by venue+city, sorts by count then label, keeps lat/lon", () => {
     const pins = placePins([
       mk("a", { venueName: "Park", city: "X", lat: 0, lon: 0 }),
       mk("b", { venueName: "Park", city: "X", lat: 0, lon: 0 }),
@@ -36,12 +36,12 @@ describe("placePins", () => {
       mk("d", { venueName: "Hall", city: "X", lat: 5, lon: 10 }),
     ]);
     expect(pins.map((p) => [p.label, p.count])).toEqual([["Park, X", 2], ["Hall, X", 1], ["Zoo, X", 1]]);
-    expect(pins[0]).toMatchObject({ x: 5, y: 95, lat: 0, lon: 0 });
+    expect(pins[0]).toMatchObject({ lat: 0, lon: 0 });
+    expect(pins[1]).toMatchObject({ lat: 5, lon: 10 });
     expect(pins[2]).toMatchObject({ lat: 10, lon: 20 });
-    expect(pins[1]).toMatchObject({ x: 50, y: 50 });
-    expect(pins[2]).toMatchObject({ x: 95, y: 5 });
+    expect(Object.keys(pins[0]).sort()).toEqual(["count", "key", "label", "lat", "lon", "url"]);
   });
-  it("puts a single place at 50/50 and skips online or partial coordinates", () => {
+  it("skips online or partial coordinates", () => {
     const pins = placePins([
       mk("a", { venueName: "Park", city: "X", lat: 3, lon: 4 }),
       mk("b", { venueName: "Web", city: "X", lat: 9, lon: 9, online: true }),
@@ -49,7 +49,7 @@ describe("placePins", () => {
       mk("d", { venueName: "None", city: "X", lat: undefined, lon: undefined }),
     ]);
     expect(pins).toHaveLength(1);
-    expect(pins[0]).toMatchObject({ key: expect.any(String), label: "Park, X", count: 1, x: 50, y: 50 });
+    expect(pins[0]).toMatchObject({ key: expect.any(String), label: "Park, X", count: 1, lat: 3, lon: 4 });
   });
   it("caps at 30 pins", () => {
     const items = Array.from({ length: 40 }, (_, i) => mk(`i${i}`, { venueName: `V${i}`, city: "X", lat: i, lon: i }));
@@ -116,7 +116,6 @@ describe("EventsSideRail", () => {
 
 describe("wall-display rules", () => {
   const today = "2026-12-05";
-  const pin = (key: string, x: number, y: number) => ({ key, label: key, count: 1, x, y, url: "u" });
   it("map card renders a 260px map container and 44px list links", () => {
     const items = [mk("a", { venueName: "A", city: "X", lat: 3, lon: 4 })];
     const html = render(React.createElement(EventsSideRail, { items, allItems: [], today, onQuickPick: () => {} }));

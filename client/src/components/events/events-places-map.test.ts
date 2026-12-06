@@ -8,7 +8,7 @@ import type { PlacePin } from "./events-side-rail";
 (globalThis as { React?: typeof React }).React = React;
 
 const pin = (key: string, lat: number, lon: number, count = 1): PlacePin => ({
-  key, label: `${key}, X`, count, x: 50, y: 50, lat, lon,
+  key, label: `${key}, X`, count, lat, lon,
   url: mapUrl({ venueName: key, city: "X", lat, lon } as never),
 });
 
@@ -97,8 +97,21 @@ describe("mountPlacesMap", () => {
     expect(markers[0].el.attrs).toEqual({ "aria-label": "a, X: 3 events", role: "button" });
     markers[0].handlers.click();
     expect(open).toHaveBeenCalledWith(mapUrl({ venueName: "a", city: "X", lat: 1, lon: 2 } as never), "_blank", "noopener,noreferrer");
-    markers[1].el.keydown?.({ key: "Enter" });
-    expect(open).toHaveBeenCalledTimes(2);
+    open.mockClear();
+    const enter = { key: "Enter", preventDefault: vi.fn() };
+    markers[1].el.keydown?.(enter);
+    // Leaflet fires its own keypress for the same physical key; it must not open a second tab.
+    markers[1].handlers.keypress?.({ originalEvent: enter });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(enter.preventDefault).toHaveBeenCalled();
+    open.mockClear();
+    const space = { key: " ", preventDefault: vi.fn() };
+    markers[1].el.keydown?.(space);
+    markers[1].handlers.keypress?.({ originalEvent: space });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(space.preventDefault).toHaveBeenCalled();
+    markers[1].el.keydown?.({ key: "a", preventDefault: vi.fn() });
+    expect(open).toHaveBeenCalledTimes(1);
     expect(FakeRO.last.observed).toEqual([container]);
     FakeRO.last.cb();
     expect(calls.invalidateSize).toHaveLength(1);

@@ -71,13 +71,12 @@ export function mountPlacesMap(L: any, container: HTMLElement, pins: PlacePin[],
       el.setAttribute("aria-label", pinAriaLabel(pin));
       el.setAttribute("role", "button");
       el.addEventListener?.("keydown", (e: KeyboardEvent) => {
-        if (e.key === "Enter") open();
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        open();
       });
     });
     marker.on("click", open);
-    marker.on("keypress", (e: any) => {
-      if (e?.originalEvent?.key === "Enter") open();
-    });
     marker.addTo(map);
   }
   const plan = fitPlan(pins);

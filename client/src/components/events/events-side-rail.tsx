@@ -15,8 +15,6 @@ export interface PlacePin {
   key: string;
   label: string;
   count: number;
-  x: number;
-  y: number;
   lat: number;
   lon: number;
   url: string;
@@ -24,7 +22,7 @@ export interface PlacePin {
 
 const MAX_PINS = 30;
 
-/** Groups mapped (non-online, lat+lon) items by venue; x/y are 0-100 percentages of the padded bounding box. */
+/** Groups mapped (non-online, lat+lon) items by venue + city; top 30 by count, then label. */
 export function placePins(items: EventItem[]): PlacePin[] {
   const groups = new Map<string, { label: string; count: number; lat: number; lon: number; url: string }>();
   for (const i of items) {
@@ -42,26 +40,10 @@ export function placePins(items: EventItem[]): PlacePin[] {
         url: mapUrl(loc as FfEvent["location"]),
       });
   }
-  const list = Array.from(groups.entries())
+  return Array.from(groups.entries())
     .map(([key, g]) => ({ key, ...g }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
     .slice(0, MAX_PINS);
-  if (list.length === 0) return [];
-  const lats = list.map((g) => g.lat);
-  const lons = list.map((g) => g.lon);
-  const [minLat, maxLat, minLon, maxLon] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
-  const scale = (v: number, lo: number, hi: number) => (hi === lo ? 50 : 5 + ((v - lo) / (hi - lo)) * 90);
-  return list.map((g) => ({
-    key: g.key,
-    label: g.label,
-    count: g.count,
-    url: g.url,
-    lat: g.lat,
-    lon: g.lon,
-    x: scale(g.lon, minLon, maxLon),
-    // North at the top.
-    y: 100 - scale(g.lat, minLat, maxLat),
-  }));
 }
 
 export function PlacesList({ pins }: { pins: PlacePin[] }) {
