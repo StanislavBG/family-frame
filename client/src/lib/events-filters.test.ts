@@ -6,6 +6,7 @@ import {
   FILTER_LABELS,
   activeFilterCount,
   dayAllowed,
+  isTripKind,
   kindCounts,
   matchesFilters,
   parseBrowse,
@@ -40,7 +41,7 @@ describe("labels", () => {
     const l = (k: keyof typeof FILTER_LABELS) => FILTER_LABELS[k].map((x) => x.label);
     expect(l("response")).toEqual(["All open", "New", "Interested", "Going", "Not for us"]);
     expect(l("when")).toEqual(["Any day", "This weekend", "Sat & Sun"]);
-    expect(l("kind")).toEqual(["Everything", "Classes & sign-ups", "Day trips", "Weekend getaways"]);
+    expect(l("kind")).toEqual(["Everything", "Classes & sign-ups", "Half-day outings", "Day trips", "Weekend getaways"]);
     expect(l("distance")).toEqual(["Any distance", "Close to home", "Nearby"]);
     expect(l("cost")).toEqual(["Any price", "Free", "Paid / Ticketed"]);
   });
@@ -131,9 +132,22 @@ describe("kindCounts / topicOptions / activeFilterCount", () => {
       mk("old", { start: "2026-01-01T10:00:00Z", event: { title: "Art class" } }),
       mk("dt", { rec: { trip: { type: "day-trip" }, tripType: "day-trip" } }),
       mk("wk", { rec: { trip: { type: "weekend" }, tripType: "weekend" } }),
+      mk("hd", { rec: { trip: { type: "half-day" }, tripType: "half-day" } }),
+      mk("hd2", { rec: { trip: {}, tripType: "half-day" } }),
     ];
-    expect(kindCounts(items, DEFAULT_FILTERS, ctx)).toEqual({ classes: 1, "day-trip": 1, weekend: 1 });
-    expect(kindCounts(items, { ...DEFAULT_FILTERS, response: "hidden" }, ctx)).toEqual({ classes: 1, "day-trip": 0, weekend: 0 });
+    expect(kindCounts(items, DEFAULT_FILTERS, ctx)).toEqual({ classes: 1, "half-day": 2, "day-trip": 1, weekend: 1 });
+    expect(kindCounts(items, { ...DEFAULT_FILTERS, response: "hidden" }, ctx)).toEqual({ classes: 1, "half-day": 0, "day-trip": 0, weekend: 0 });
+    expect(matchesFilters(items[5], { ...DEFAULT_FILTERS, kind: "half-day" }, ctx)).toBe(true);
+    expect(matchesFilters(items[3], { ...DEFAULT_FILTERS, kind: "half-day" }, ctx)).toBe(false);
+  });
+  it("isTripKind and parseBrowse accept half-day", () => {
+    expect(isTripKind("half-day")).toBe(true);
+    expect(isTripKind("day-trip")).toBe(true);
+    expect(isTripKind("weekend")).toBe(true);
+    expect(isTripKind("classes")).toBe(false);
+    expect(isTripKind("all")).toBe(false);
+    expect(parseBrowse({ filters: { kind: "half-day" } }).filters.kind).toBe("half-day");
+    expect(parseBrowse({ filters: { kind: "bogus" } }).filters.kind).toBe("all");
   });
   it("orders topics with other last", () => {
     const items = [

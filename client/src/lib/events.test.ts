@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_EVENT } from "@shared/events";
-import { eventDayEntries, monthCellItems, formatClock, formatClockRange, formatCost, formatWhen, agendaColumns, groupForAgenda, statusBadge, CATEGORY_META, isTripIdea, matchesTripFilter, isPaidOrTicketed, tripBadge } from "./events";
+import { eventDayEntries, monthCellItems, formatClock, formatClockRange, formatCost, formatWhen, agendaColumns, groupForAgenda, statusBadge, CATEGORY_META, isTripIdea, matchesTripFilter, isPaidOrTicketed, tripBadge, addAvoidPlace } from "./events";
 import { EVENT_CATEGORIES } from "@shared/events";
 
 type Sched = typeof SAMPLE_EVENT.schedule;
@@ -290,4 +290,12 @@ describe("monthCellItems", () => {
   it("returns [] for an empty day", () => {
     expect(monthCellItems({ sessions: [], open: [] })).toEqual([]);
   });
+});
+
+describe("addAvoidPlace", () => {
+  it("appends a trimmed value", () => expect(addAvoidPlace(["Bellevue"], "  Seattle ")).toEqual(["Bellevue", "Seattle"]));
+  it("ignores blank", () => { const l = ["A"]; expect(addAvoidPlace(l, "   ")).toBe(l); });
+  it("ignores case-insensitive duplicates", () => { const l = ["Seattle"]; expect(addAvoidPlace(l, " seattle")).toBe(l); });
+  it("ignores over 80 characters", () => { const l: string[] = []; expect(addAvoidPlace(l, "x".repeat(81))).toBe(l); expect(addAvoidPlace(l, "x".repeat(80))).toHaveLength(1); });
+  it("ignores a 21st entry", () => { const l = Array.from({ length: 20 }, (_, i) => `P${i}`); expect(addAvoidPlace(l, "New")).toBe(l); });
 });

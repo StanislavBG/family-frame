@@ -524,3 +524,12 @@ export function tripBadge(item: { rec: { trip?: Trip; tripType?: TripType; drive
   if (drive !== undefined) parts.push(formatDrive(drive));
   return parts.join(" \u00b7 ");
 }
+
+/** Append a trimmed everyday-avoid place; blank, duplicate (any case), over 80 chars or a 21st entry leave the list unchanged. */
+export function addAvoidPlace(list: string[], raw: string): string[] {
+  const v = raw.trim();
+  if (v === "" || v.length > 80 || list.length >= 20) return list;
+  const lower = v.toLowerCase();
+  if (list.some((p) => p.toLowerCase() === lower)) return list;
+  return [...list, v];
+}

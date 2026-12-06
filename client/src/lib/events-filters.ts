@@ -7,7 +7,7 @@ import { isPaidOrTicketed, isTripIdea, matchesTripFilter, type EventItem } from 
 
 export type ResponseFilter = "active" | "new" | "interested" | "going" | "hidden";
 export type WhenFilter = "any" | "this-weekend" | "weekends";
-export type KindFilter = "all" | "classes" | "day-trip" | "weekend";
+export type KindFilter = "all" | "classes" | "half-day" | "day-trip" | "weekend";
 export type DistanceFilter = "any" | "close" | "local";
 export type CostFilter = "any" | "free" | "paid";
 
@@ -47,6 +47,7 @@ export const FILTER_LABELS = {
   kind: [
     { id: "all", label: "Everything" },
     { id: "classes", label: "Classes & sign-ups" },
+    { id: "half-day", label: "Half-day outings" },
     { id: "day-trip", label: "Day trips" },
     { id: "weekend", label: "Weekend getaways" },
   ],
@@ -169,7 +170,14 @@ function matchesWhen(item: EventItem, when: WhenFilter, today: string): boolean 
 function matchesKind(item: EventItem, kind: KindFilter): boolean {
   if (kind === "all") return true;
   if (kind === "classes") return !isTripIdea(item) && isSignUpActivity(item.event);
-  return isTripIdea(item) && matchesTripFilter(item, kind);
+  if (!isTripIdea(item)) return false;
+  const type = (item.rec.trip as { type?: string } | undefined)?.type;
+  return type !== undefined ? type === kind : matchesTripFilter(item, kind);
+}
+
+/** What choices that show trip ideas. */
+export function isTripKind(kind: KindFilter): boolean {
+  return kind === "half-day" || kind === "day-trip" || kind === "weekend";
 }
 
 function matchesGroups(item: EventItem, f: EventFilters, ctx: FilterContext, skipKind: boolean): boolean {
@@ -198,12 +206,12 @@ export function kindCounts(
   items: EventItem[],
   filters: EventFilters,
   ctx: FilterContext,
-): { classes: number; "day-trip": number; weekend: number } {
-  const counts = { classes: 0, "day-trip": 0, weekend: 0 };
+): { classes: number; "half-day": number; "day-trip": number; weekend: number } {
+  const counts = { classes: 0, "half-day": 0, "day-trip": 0, weekend: 0 };
   for (const item of items) {
     if (item.withdrawn || !isUpcoming(item, ctx.today)) continue;
     if (!matchesGroups(item, filters, ctx, true)) continue;
-    for (const k of ["classes", "day-trip", "weekend"] as const) if (matchesKind(item, k)) counts[k]++;
+    for (const k of ["classes", "half-day", "day-trip", "weekend"] as const) if (matchesKind(item, k)) counts[k]++;
   }
   return counts;
 }

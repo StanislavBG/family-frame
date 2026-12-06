@@ -56,6 +56,7 @@ import {
   topicOptions,
   type EventFilters,
   type EventsBrowse,
+  isTripKind,
 } from "@/lib/events-filters";
 import { useSessionState } from "@/hooks/use-session-state";
 import { queryKeys } from "@/lib/api";
@@ -386,7 +387,7 @@ function Overview({ day }: { day?: string }) {
       value: filters.kind,
       defaultValue: DEFAULT_FILTERS.kind,
       onSelect: (id) => setFilters({ kind: id as EventFilters["kind"] }),
-      caption: "Day trips: under 1½ hours' drive. Weekend getaways: under 2½ hours with a place to stay.",
+      caption: "Half-day outings: under 45 minutes' drive. Day trips: under 1½ hours' drive. Weekend getaways: under 2½ hours with a place to stay.",
     },
     {
       key: "distance",
@@ -450,7 +451,7 @@ function Overview({ day }: { day?: string }) {
     }
   };
 
-  const tripChip = filters.kind === "day-trip" || filters.kind === "weekend";
+  const tripChip = isTripKind(filters.kind);
   const clearFilters = () => setBrowse((b) => ({ ...b, filters: DEFAULT_FILTERS }));
   const hideGrid = tripChip && dated.length === 0;
   const showAllClasses = () => setFilters({ kind: "classes" });

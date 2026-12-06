@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import type { Person } from "@shared/schema";
 import { householdProfile } from "@shared/events-profile";
 import { EVENT_CATEGORIES, type EventPreferences, type FeedbackEntry } from "@shared/events";
@@ -24,6 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
   CATEGORY_META,
+  addAvoidPlace,
   useDeleteEventData,
   useEventPreferences,
   useFeedbackLog,
@@ -216,6 +217,16 @@ export function EventsPreferencesPanel(_props: AppSettingsPanelProps) {
 
   const [prefs, setPrefs] = useState<EventPreferences>(EMPTY_PREFS);
   const [languagesText, setLanguagesText] = useState("");
+  const [placeText, setPlaceText] = useState("");
+  const avoidPlaces = prefs.everydayAvoidPlaces ?? [];
+  const canAddPlace = addAvoidPlace(avoidPlaces, placeText) !== avoidPlaces;
+  const addPlace = () => {
+    if (!canAddPlace) return;
+    setPrefs((p) => ({ ...p, everydayAvoidPlaces: addAvoidPlace(p.everydayAvoidPlaces ?? [], placeText) }));
+    setPlaceText("");
+  };
+  const removePlace = (place: string) =>
+    setPrefs((p) => ({ ...p, everydayAvoidPlaces: (p.everydayAvoidPlaces ?? []).filter((x) => x !== place) }));
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
@@ -252,8 +263,13 @@ export function EventsPreferencesPanel(_props: AppSettingsPanelProps) {
       .split(",")
       .map((l) => l.trim())
       .filter(Boolean);
+    const everydayAvoidPlaces = addAvoidPlace(prefs.everydayAvoidPlaces ?? [], placeText);
+    if (everydayAvoidPlaces !== (prefs.everydayAvoidPlaces ?? [])) {
+      setPrefs((p) => ({ ...p, everydayAvoidPlaces }));
+      setPlaceText("");
+    }
     save.mutate(
-      { ...prefs, languages },
+      { ...prefs, languages, everydayAvoidPlaces },
       {
         onSuccess: () => toast({ title: "Event preferences saved" }),
         onError: () =>
@@ -338,6 +354,59 @@ export function EventsPreferencesPanel(_props: AppSettingsPanelProps) {
             ))}
           </div>
         </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection title="Not for everyday">
+        <p className="text-xs text-muted-foreground">
+          Places too far for routine plans. They can still appear as trip ideas.
+        </p>
+        <div className="flex gap-2">
+          <Input
+            value={placeText}
+            onChange={(e) => setPlaceText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addPlace();
+              }
+            }}
+            maxLength={80}
+            placeholder="e.g. Seattle"
+            aria-label="Place to keep out of everyday plans"
+            className="min-h-[44px]"
+            data-testid="input-avoid-place"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={addPlace}
+            disabled={!canAddPlace}
+            className="min-h-[44px]"
+            data-testid="button-add-avoid-place"
+          >
+            Add
+          </Button>
+        </div>
+        {avoidPlaces.length > 0 && (
+          <ul className="flex flex-wrap gap-2" aria-label="Places not for everyday">
+            {avoidPlaces.map((place) => (
+              <li key={place}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => removePlace(place)}
+                  aria-label={`Remove ${place}`}
+                  className="min-h-[44px] gap-1"
+                  data-testid={`chip-avoid-place-${place}`}
+                >
+                  {place}
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
       </SettingsSection>
 
       <SettingsSection title="Days and times">
