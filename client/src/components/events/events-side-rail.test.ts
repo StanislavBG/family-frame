@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Router } from "wouter";
 import { SAMPLE_EVENT } from "@shared/events";
 import { QUICK_PICKS } from "@/lib/events-filters";
-import { EventsSideRail, PlacesList, PlacesSchematic, placePins, spreadPins, weekPlans } from "./events-side-rail";
+import { cn } from "@/lib/utils";
+import { DIALOG_CONTENT_CLASS, EventsSideRail, PlacesDialogBody, PlacesList, placePins, weekPlans } from "./events-side-rail";
 
 (globalThis as { React?: typeof React }).React = React;
 
@@ -35,7 +36,8 @@ describe("placePins", () => {
       mk("d", { venueName: "Hall", city: "X", lat: 5, lon: 10 }),
     ]);
     expect(pins.map((p) => [p.label, p.count])).toEqual([["Park, X", 2], ["Hall, X", 1], ["Zoo, X", 1]]);
-    expect(pins[0]).toMatchObject({ x: 5, y: 95 });
+    expect(pins[0]).toMatchObject({ x: 5, y: 95, lat: 0, lon: 0 });
+    expect(pins[2]).toMatchObject({ lat: 10, lon: 20 });
     expect(pins[1]).toMatchObject({ x: 50, y: 50 });
     expect(pins[2]).toMatchObject({ x: 95, y: 5 });
   });
@@ -57,14 +59,16 @@ describe("placePins", () => {
 
 describe("map markup", () => {
   const pins = placePins([mk("a", { venueName: "Park", city: "X", lat: 3, lon: 4 })]);
-  it("renders clay pins linking to Google Maps", () => {
-    const html = render(React.createElement(PlacesSchematic, { pins, size: "card" }));
-    expect(html).toContain('aria-label="Park, X: 1 events"');
-    expect(html).toContain("https://www.google.com/maps/search/");
-    expect(html).toContain("h-[260px]");
-    expect(html).toContain("bg-[#a83818]");
-    const full = render(React.createElement(PlacesSchematic, { pins, size: "full" }));
-    expect(full).not.toContain("h-[260px]");
+  it("dialog layout keeps the map fixed and scrolls only the list", () => {
+    const base = "fixed grid w-full max-w-lg gap-4 border bg-background p-6";
+    const merged = cn(base, DIALOG_CONTENT_CLASS).split(" ");
+    expect(merged).toContain("flex");
+    expect(merged).toContain("max-w-3xl");
+    expect(merged).not.toContain("grid");
+    expect(merged).not.toContain("max-w-lg");
+    const html = render(React.createElement(PlacesDialogBody, { pins }));
+    for (const c of ["shrink-0", "h-[45vh]", "min-h-0", "flex-1", "overflow-y-auto", 'data-testid="events-places-list-scroll"', 'aria-label="Map of 1 places"'])
+      expect(html).toContain(c);
   });
   it("lists places with map links", () => {
     const html = render(React.createElement(PlacesList, { pins }));
@@ -113,32 +117,12 @@ describe("EventsSideRail", () => {
 describe("wall-display rules", () => {
   const today = "2026-12-05";
   const pin = (key: string, x: number, y: number) => ({ key, label: key, count: 1, x, y, url: "u" });
-  it("spreadPins separates identical pins and pins at the edge", () => {
-    for (const input of [
-      [pin("a", 50, 50), pin("b", 50, 50), pin("c", 50, 50), pin("d", 95, 50)],
-      [pin("a", 95, 50), pin("b", 95, 50), pin("c", 95, 50), pin("d", 95, 50)],
-    ]) {
-      const out = spreadPins(input);
-      expect(spreadPins(input)).toEqual(out);
-      for (const p of out) for (const v of [p.x, p.y]) expect(v >= 5 && v <= 95).toBe(true);
-      for (let i = 0; i < out.length; i++)
-        for (let j = i + 1; j < out.length; j++)
-          expect(Math.abs(out[i].x - out[j].x) <= 8 && Math.abs(out[i].y - out[j].y) <= 8).toBe(false);
-    }
-  });
-  it("schematic spreads same-spot venues, uses 44px links without title, and has a dark grid", () => {
-    const pins = placePins([
-      mk("a", { venueName: "A", city: "X", lat: 3, lon: 4 }),
-      mk("b", { venueName: "B", city: "X", lat: 3, lon: 4 }),
-    ]);
-    const html = render(React.createElement(PlacesSchematic, { pins, size: "card" }));
-    const styles = html.match(/style="[^"]*"/g) ?? [];
-    expect(styles).toHaveLength(2);
-    expect(styles[0]).not.toEqual(styles[1]);
-    expect(html.match(/min-h-11 min-w-11/g)).toHaveLength(2);
-    expect(html).not.toContain("title=");
-    expect(html).toContain("dark:bg-[linear-gradient(");
-    expect(render(React.createElement(PlacesList, { pins }))).toContain("inline-flex min-h-11 items-center");
+  it("map card renders a 260px map container and 44px list links", () => {
+    const items = [mk("a", { venueName: "A", city: "X", lat: 3, lon: 4 })];
+    const html = render(React.createElement(EventsSideRail, { items, allItems: [], today, onQuickPick: () => {} }));
+    expect(html).toContain("h-[260px]");
+    expect(html).toContain('role="img"');
+    expect(render(React.createElement(PlacesList, { pins: placePins(items) }))).toContain("inline-flex min-h-11 items-center");
   });
   it("lists the top 3 places in the footer", () => {
     const items = ["A", "A", "A", "B", "B", "C", "D"].map((v, i) => mk(`i${i}`, { venueName: v, city: "X", lat: i, lon: i }));
@@ -153,6 +137,7 @@ describe("wall-display rules", () => {
     const none = render(React.createElement(EventsSideRail, { items: [], allItems: [], today, onQuickPick: () => {} }));
     expect(none).toContain("No mapped places for these filters");
     expect(none).not.toContain("events-map-top");
+    expect(none).not.toContain('role="img"');
   });
   it("Your week links are 44px tall", () => {
     const items = [mk("go", {}, { response: "going" })];

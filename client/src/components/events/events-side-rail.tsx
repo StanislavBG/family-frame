@@ -5,6 +5,7 @@ import type { FfEvent } from "@shared/events";
 import { dayWindows } from "@shared/events-visit";
 import { LINE, MUTED, PAGE, SATCHEL_TONES, SERIF, SURFACE } from "@/components/person/satchel";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PlacesMap } from "./events-places-map";
 import { mapUrl } from "@/lib/event-detail";
 import { QUICK_PICKS } from "@/lib/events-filters";
 import type { EventItem } from "@/lib/events";
@@ -16,6 +17,8 @@ export interface PlacePin {
   count: number;
   x: number;
   y: number;
+  lat: number;
+  lon: number;
   url: string;
 }
 
@@ -53,62 +56,12 @@ export function placePins(items: EventItem[]): PlacePin[] {
     label: g.label,
     count: g.count,
     url: g.url,
+    lat: g.lat,
+    lon: g.lon,
     x: scale(g.lon, minLon, maxLon),
     // North at the top.
     y: 100 - scale(g.lat, minLat, maxLat),
   }));
-}
-
-/** Nudges overlapping pins apart along x (9 points per step) so no pin hides another; pure and deterministic. */
-export function spreadPins(pins: PlacePin[]): PlacePin[] {
-  const clamp = (v: number) => Math.min(95, Math.max(5, v));
-  const placed: PlacePin[] = [];
-  for (const p of pins) {
-    let x = clamp(p.x);
-    const y = clamp(p.y);
-    let step = 9;
-    const hits = () => placed.some((q) => Math.abs(q.x - x) <= 8 && Math.abs(q.y - y) <= 8);
-    for (let n = 0; n < pins.length && hits(); n++) {
-      if (step > 0 && x + step > 95) step = -9;
-      x = clamp(x + step);
-    }
-    placed.push({ ...p, x, y });
-  }
-  return placed;
-}
-
-const GRID =
-  "bg-[linear-gradient(to_right,rgba(93,86,72,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(93,86,72,0.08)_1px,transparent_1px)] dark:bg-[linear-gradient(to_right,rgba(255,250,240,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,250,240,0.08)_1px,transparent_1px)] bg-[size:32px_32px]";
-
-export function PlacesSchematic({ pins, size }: { pins: PlacePin[]; size: "card" | "full" }) {
-  return (
-    <div
-      className={cn("relative w-full overflow-hidden rounded-[14px] border", PAGE, LINE, GRID, size === "card" ? "h-[260px]" : "h-[60vh]")}
-      data-testid={`events-map-${size}`}
-    >
-      {spreadPins(pins).map((p) => (
-        <a
-          key={p.key}
-          href={p.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`${p.label}: ${p.count} events`}
-          className="absolute flex min-h-11 min-w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
-          style={{ left: `${p.x}%`, top: `${p.y}%` }}
-          data-testid="events-map-pin"
-        >
-          <span
-            className={cn(
-              "flex h-[30px] w-[30px] items-center justify-center rounded-full border-2 border-[#fffaf0] text-xs font-bold text-white dark:border-card dark:text-[#1a1612]",
-              SATCHEL_TONES.clay.solid,
-            )}
-          >
-            {p.count}
-          </span>
-        </a>
-      ))}
-    </div>
-  );
 }
 
 export function PlacesList({ pins }: { pins: PlacePin[] }) {
@@ -126,6 +79,19 @@ export function PlacesList({ pins }: { pins: PlacePin[] }) {
   );
 }
 
+export const DIALOG_CONTENT_CLASS = "max-w-3xl max-h-[90vh] flex flex-col overflow-hidden";
+
+export function PlacesDialogBody({ pins }: { pins: PlacePin[] }) {
+  return (
+    <>
+      <PlacesMap pins={pins} className="shrink-0 h-[45vh]" testId="events-map-full" />
+      <div className="min-h-0 flex-1 overflow-y-auto" data-testid="events-places-list-scroll">
+        <PlacesList pins={pins} />
+      </div>
+    </>
+  );
+}
+
 const CARD = cn("space-y-3 rounded-[18px] border p-4", SURFACE, LINE);
 const H2 = cn(SERIF, "text-[19px] font-bold text-[#1a1612] dark:text-foreground");
 
@@ -138,7 +104,7 @@ function MapCard({ items }: { items: EventItem[] }) {
         <p className={cn("text-base", MUTED)}>No mapped places for these filters</p>
       ) : (
         <>
-          <PlacesSchematic pins={pins} size="card" />
+          <PlacesMap pins={pins} className="h-[260px]" testId="events-map-card" />
           <ul className="space-y-1 text-base" data-testid="events-map-top">
             {pins.slice(0, 3).map((p) => (
               <li key={p.key}>{`${p.label} · ${p.count}`}</li>
@@ -156,13 +122,12 @@ function MapCard({ items }: { items: EventItem[] }) {
             </button>
           </div>
           <Dialog open={open} onOpenChange={setOpen}>
-            <DialogContent className="max-w-3xl">
+            <DialogContent className={DIALOG_CONTENT_CLASS}>
               <DialogHeader>
                 <DialogTitle>Places</DialogTitle>
                 <DialogDescription>Each pin opens the place in Google Maps.</DialogDescription>
               </DialogHeader>
-              <PlacesSchematic pins={pins} size="full" />
-              <PlacesList pins={pins} />
+              <PlacesDialogBody pins={pins} />
             </DialogContent>
           </Dialog>
         </>
