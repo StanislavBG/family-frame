@@ -327,4 +327,14 @@ describe("Events page counts and height", () => {
     const m = html.match(/class="([^"]*)"\s+data-testid="events-overview"/);
     expect(m?.[1].split(" ")).toContain("min-h-full");
   });
+
+  it("wraps the main column and side rail in the 1360px flex layout", () => {
+    const html = render(two);
+    expect(html).toContain("mx-auto max-w-[1360px]");
+    expect(html).toContain("flex flex-wrap items-start gap-6");
+    expect(html).toContain("min-w-0 flex-[999_1_600px]");
+    expect(html).toContain("max-w-[420px] flex-[1_1_320px]");
+    expect(has(html, "events-side-rail")).toBe(true);
+    expect(html).toContain("Quick picks");
+  });
 });

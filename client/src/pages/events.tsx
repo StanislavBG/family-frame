@@ -13,6 +13,7 @@ import { EventsClassesShelf } from "@/components/events/events-classes-shelf";
 import { EventsDayView } from "@/components/events/events-day-view";
 import { EventsAgenda } from "@/components/events/events-agenda";
 import { parseDayParam } from "@/lib/events-day";
+import { EventsSideRail } from "@/components/events/events-side-rail";
 import { EventsMonth } from "@/components/events/events-month";
 import { EventsHeader, EventsShowTabs } from "@/components/events/events-header";
 import { EventsDiscoveryBar, type DiscoveryFilter } from "@/components/events/events-discovery-bar";
@@ -53,6 +54,7 @@ import {
   isUpcoming,
   matchesFilters,
   parseBrowse,
+  applyQuickPick,
   topicOptions,
   responseCounts,
   whenHint,
@@ -355,9 +357,12 @@ function Overview({ day }: { day?: string }) {
 
   return (
     <div
-      className={cn("min-h-full space-y-3 p-3 lg:p-4", PAGE)}
+      className={cn("min-h-full p-3 lg:p-4", PAGE)}
       data-testid="events-overview"
     >
+      <div className="mx-auto max-w-[1360px]">
+      <div className="flex flex-wrap items-start gap-6">
+      <div className="min-w-0 flex-[999_1_600px] space-y-3">
       <EventsHeader
         city={city}
         counts={statusCounts}
@@ -432,6 +437,17 @@ function Overview({ day }: { day?: string }) {
           <EventsAgenda groups={agenda} onOpenDay={openDay} />
         </div>
       )}
+      </div>
+      <aside className="max-w-[420px] flex-[1_1_320px]" aria-label="Events side rail">
+        <EventsSideRail
+          items={visible}
+          allItems={live}
+          today={today}
+          onQuickPick={(id) => setBrowse((b) => ({ ...b, filters: applyQuickPick(b.filters, id) }))}
+        />
+      </aside>
+      </div>
+      </div>
     </div>
   );
 }
