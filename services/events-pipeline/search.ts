@@ -45,6 +45,8 @@ export interface SearchArea {
   region?: string;
   country: string;
   radiusKm: number;
+  /** Household-chosen place names (cities/areas) to skip for everyday searches. */
+  avoidPlaces?: string[];
 }
 
 export interface SearchTask {
@@ -178,6 +180,17 @@ export function ageBandsFromAges(ages: number[]): string[] {
 
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
+/** Audience line from member ages, e.g. "Family with preschool (3-5)"; "" when no children. */
+export function audienceFor(ages: number[]): string {
+  const bands = ageBandsFromAges(ages);
+  return bands.length > 0 ? `Family with ${bands.join(", ")}` : "";
+}
+
+/** Avoid-place names safe for a prompt: one line, non-empty, no digits (could be a street address). */
+function safeAvoidPlaces(places: string[] | undefined): string[] {
+  return (places ?? []).map(oneLine).filter((p) => p.length > 0 && !/\d/.test(p));
+}
+
 export function buildSearchPrompt(
   task: SearchTask,
   area: SearchArea,
@@ -198,6 +211,8 @@ export function buildSearchPrompt(
     `Date range: ${task.fromDate} to ${task.toDate} (inclusive).`,
     `Categories to cover: ${task.categories.join(", ")}.`,
   ];
+  const avoid = safeAvoidPlaces(area.avoidPlaces);
+  if (avoid.length > 0) lines.push(`Skip anything located in: ${avoid.join(", ")}. Those are too far for routine plans.`);
   if (!isAdults && audienceHint.trim()) lines.push(`Audience: ${oneLine(audienceHint)}`);
   if (task.categoryKey === TICKETED_CATEGORY_KEY) {
     lines.push(
@@ -211,7 +226,7 @@ export function buildSearchPrompt(
     lines.push(
       isAdults
         ? "Focus: classes and lessons for adults on their own, with no child needed. Skip children's and parent-and-child classes. Check each kind of provider in this area: city parks and recreation catalogs, community college continuing education, tennis and swim clubs, gyms and yoga studios, pottery and art studios, dance schools, cooking schools, language and music schools."
-        : "Focus: classes and lessons for children, and parent-and-child classes. Check each kind of provider in this area: city parks and recreation catalogs, swim schools, gymnastics and dance studios, music and art schools, libraries, nature centres and community centres.",
+        : "Focus: active, movement-based classes for children first: gymnastics and tumbling, dance, swim lessons, sports such as soccer and t-ball, martial arts, climbing, and music and movement. Skip baby and toddler-only classes that are below the youngest age band in the Audience line. Check each kind of provider in this area: city parks and recreation catalogs, swim schools, gymnastics and dance studios, music and art schools, libraries, nature centres and community centres.",
       "Cover at least 6 different activities and aim for 15 to 25 candidates, one per class or course a provider offers. An ongoing class with no dated session is allowed only when its official page shows it as currently offered (a current or upcoming term or session), and its schedule, price and ages come from that page. For such a class set start to the first day of the date range, put the pattern in recurrenceText, and put the provider's class or sign-up page in registrationUrl. Omit what the page does not state. Set ageMin to 18 for adult classes, and set ageBands to who attends the class, never to the parent of a child who attends. ageMin and ageMax are whole years, never months.",
     );
   }
