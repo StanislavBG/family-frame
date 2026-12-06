@@ -25,6 +25,7 @@ export interface CliDeps {
   out?: (line: string) => void;
   err?: (line: string) => void;
   makeRunner?: (opts: { pipeline: "inbox"; maxSessions: number; cwd: string; runId: string }) => HaikuRunner;
+  runOnce?: typeof runOnce;
 }
 
 const REQUIRED = [
@@ -115,7 +116,7 @@ async function runCommand(deps: CliDeps, out: (s: string) => void, err: (s: stri
   try {
     const ff = createInboxFfClient({ baseUrl: cfg.baseUrl, token: cfg.token });
     const gmail = createGmailClient({ clientId: cfg.clientId, clientSecret: cfg.clientSecret, refreshToken });
-    const summary = await runOnce({
+    const summary = await (deps.runOnce ?? runOnce)({
       gmail,
       ff,
       base: cfg.inboxAddress,

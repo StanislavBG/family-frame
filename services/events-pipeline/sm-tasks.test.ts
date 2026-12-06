@@ -74,6 +74,15 @@ test("body shape: agent, cwd, runtime, caller, schema appended to prompt", async
   assert.equal(body.runtime.jsonSchema, undefined);
 });
 
+test("a per-Task runId overrides the runner's runId in caller", async () => {
+  const { sm, calls } = fakeSm([okReply({ structured_output: {} }), okReply({ structured_output: {} })]);
+  const { r } = runner(sm);
+  await r.run({ step: "search", prompt: "p", jsonSchema: schema, runId: "watch-p-h1" });
+  await r.run({ step: "search", prompt: "p", jsonSchema: schema });
+  assert.equal(calls[0].body.caller.runId, "watch-p-h1");
+  assert.equal(calls[1].body.caller.runId, "run-1");
+});
+
 test("default tools are web tools for search", async () => {
   const { sm, calls } = fakeSm([okReply({ structured_output: {} })]);
   await runner(sm).r.run({ step: "search", prompt: "p", jsonSchema: schema });
